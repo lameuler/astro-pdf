@@ -81,36 +81,49 @@ export type PathFunction = (ctx: {
     logger: Logger
     extname: string
 }) => string | false | Promise<string | false>
+
 export interface OutputOptions {
     path: string | PathFunction
     beforeOutput?: (ctx: { page: Page; logger: Logger }) => Promise<void> | void
+    throwOnFail?: boolean
 }
 
 export function createOutputter(
     opts: OutputOptions & { generate: (page: Page) => Promise<Uint8Array>; extname: string }
 ): Outputter {
     return async ({ page, logger, writeFile }) => {
-        if (typeof opts.beforeOutput === 'function') {
-            // TODO error handling & debug logging
-            await opts.beforeOutput({ page, logger })
-        }
-        let buffer: Uint8Array | null = null
-        const generate = async () => {
-            if (buffer !== null) {
+        try {
+            if (typeof opts.beforeOutput === 'function') {
+                // TODO error handling & debug logging
+                await opts.beforeOutput({ page, logger })
+            }
+            let buffer: Uint8Array | null = null
+            const generate = async () => {
+                if (buffer !== null) {
+                    return buffer
+                }
+                buffer = await opts.generate(page)
                 return buffer
             }
-            buffer = await opts.generate(page)
-            return buffer
-        }
-        const path =
-            typeof opts.path === 'function'
-                ? await opts.path({ generate, page, logger, extname: opts.extname })
-                : opts.path
-        if (typeof path === 'string') {
-            const data = await generate()
-            await writeFile(path, data)
-        } else {
-            // TODO skipped
+            const path =
+                typeof opts.path === 'function'
+                    ? await opts.path({ generate, page, logger, extname: opts.extname })
+                    : opts.path
+            if (typeof path === 'string') {
+                const data = await generate()
+                await writeFile(path, data)
+            } else {
+                // TODO skipped
+            }
+        } catch (err) {
+            // throwOnFail is true by default
+            if (opts.throwOnFail === false) {
+                // TODO logging
+                return
+            } else {
+                // TODO err handling
+                throw err
+            }
         }
     }
 }
