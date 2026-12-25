@@ -1,376 +1,318 @@
-import { mkdir, rm } from 'node:fs/promises'
-import { dirname, sep } from 'node:path'
-import { bold, red, yellow } from 'kleur/colors'
-import type { Browser, HTTPRequest, HTTPResponse, Page, PuppeteerLifeCycleEvent } from 'puppeteer'
+import { dim, yellow } from 'kleur/colors'
+import {
+    Browser,
+    HTTPRequest,
+    HTTPResponse,
+    Page,
+    PDFOptions,
+    PuppeteerLifeCycleEvent,
+    ScreenshotOptions,
+    Viewport
+} from 'puppeteer'
 
-import { type PageOptions } from './options.js'
-import { filepathToPathname, openFd, pathnameToFilepath, pipeToFd } from './utils.js'
+import { closePage, newPage } from './browser.js'
+import type { Logger } from './logger.js'
+import type { PageOptions } from './options.js'
+import { createOutputter, type Outputter, resolveOutputEntries, runOutputters, splitOutputOptions } from './output.js'
+import { attemptTask } from './runner.js'
 
-export interface PageErrorOptions extends ErrorOptions {
-    status: number | null
-    details: string | null
-    src: string | null
+function cleanBaseUrl(url: URL) {
+    let pathname = url.pathname
+    if (!pathname.endsWith('/')) {
+        pathname += '/'
+    }
+    return url.origin + pathname
 }
 
-export class PageError extends Error implements PageErrorOptions {
-    name = 'PageError' as const
-    location: string
-    title: string
-    status: number | null
-    details: string | null
-    src: string | null
+function resolveLocation(location: string, baseUrl: URL | undefined): URL {
+    try {
+        if (location.startsWith('http:') || location.startsWith('https:') || location.startsWith('file:')) {
+            // recognize full urls and file urls
+            return new URL(location)
+        } else if (baseUrl) {
+            // treat the location as a path to append to baseUrl
+            const baseHref = cleanBaseUrl(baseUrl)
+            if (location.startsWith('/')) {
+                location += '.'
+            }
+            const url = new URL(location, baseHref)
+            if (url.href.startsWith(baseHref)) {
+                return url
+            } else {
+                throw new Error('is outside of the base URL')
+            }
+        }
+    } catch {
+        // TODO error class
+        throw new Error(`invalid location '${location}'`)
+    }
+    // TODO
+    throw new Error('')
+}
 
-    constructor(location: string, title: string, options?: Partial<PageErrorOptions>) {
-        let message = `Failed to load \`${location}\`: ${title}`
-        if (options?.details) {
-            message += '\n' + options.details
+function cleanRedirectChain(locationsOrRequest: string[] | HTTPRequest, baseUrl: URL | undefined): string[] {
+    const urls: string[] = []
+    if (locationsOrRequest instanceof HTTPRequest) {
+        urls.push(
+            ...locationsOrRequest
+                .redirectChain()
+                .concat(locationsOrRequest)
+                .map((r) => r.url())
+        )
+    } else {
+        urls.push(...locationsOrRequest)
+    }
+    const base = baseUrl ? cleanBaseUrl(baseUrl) : null
+    return urls.map((url) => (base && url.startsWith(base) ? url.slice(base.length - 1) : url))
+}
+
+function runHook<I extends unknown[], O>(name: string, hook: (...input: I) => O, ...params: I): O {
+    try {
+        return hook(...params)
+    } catch (err) {
+        throw new Error(`Failed to run ${name}`, { cause: err })
+    }
+}
+
+class PageLoadFailed extends Error {
+    name = 'PageLoadFailed' as const
+
+    constructor(
+        msg: string | null,
+        locationsOrRequest: string[] | HTTPRequest,
+        baseUrl: URL | undefined,
+        options?: ErrorOptions
+    ) {
+        const locations = cleanRedirectChain(locationsOrRequest, baseUrl)
+
+        let message = `Failed to load ${locations.join(' ➔ ')}`
+        if (msg) {
+            message += `: ${msg}`
         }
         super(message, options)
-
-        this.location = location
-        this.title = title
-
-        const { status, details, src } = options ?? {}
-
-        this.status = status ?? null
-        this.details = details ?? null
-        this.src = src && src !== location ? src : null
     }
 }
 
-export class FatalError extends Error {
-    name = 'FatalError' as const
-    constructor(message: string, cause?: unknown) {
-        if (cause instanceof Error) {
-            message += ': ' + String(cause)
-        }
-        super(message, cause ? { cause } : undefined)
-    }
-}
-
-export interface PageResult {
-    location: string
-    src: string | null
-    output: PageOutput
-}
-
-export interface PageOutput {
-    path: string
-    pathname: string
-}
-
-export interface PageEnv {
-    outDir: string
-    browser: Browser
-    baseUrl?: URL
-    signal?: AbortSignal
-    debug: (message: string) => void
-    warn: (message: string) => void
-}
-
-async function newPage(browser: Browser, location: string, debug: (msg: string) => void, isolated?: boolean) {
-    if (!browser.connected) {
-        throw new FatalError(
-            `Fatal error when opening a new page for \`${location}\`: ` +
-                'browser is not connected. it may have been unexpectedly closed.'
-        )
-    }
-    try {
-        if (isolated) {
-            const context = await browser.createBrowserContext()
-            debug(`created browser context${context.id ? ` (${context.id}) ` : ' '}for \`${location}\``)
-            return await context.newPage()
-        } else {
-            return await browser.newPage()
-        }
-    } catch (err) {
-        throw new FatalError(`Fatal error when opening a new page for \`${location}\``, err)
-    }
-}
-
-async function runCallback<T extends unknown[], R>(
-    info: { dest: string; src?: string },
-    name: string,
-    callback: (...args: T) => R,
-    ...args: T
-): Promise<R> {
-    try {
-        return await callback(...args)
-    } catch (err) {
-        const message = err instanceof Error ? `: [${err.name}] ${err.message}` : ''
-        throw new PageError(info.dest, `failed to run \`${name}\`${message}`, { cause: err, src: info.src })
-    }
-}
-
-export async function processPage(location: string, pageOptions: PageOptions, env: PageEnv): Promise<PageResult> {
-    const { outDir, browser, baseUrl, debug, signal } = env
-    signal?.throwIfAborted()
-
-    debug(`starting processing of ${location}`)
-
-    const page = await newPage(browser, location, debug, pageOptions.isolated)
-
-    try {
-        signal?.throwIfAborted()
-
-        await loadPage(location, baseUrl, page, pageOptions.waitUntil, pageOptions, signal)
-        signal?.throwIfAborted()
-
-        const url = page.url()
-        const dest = baseUrl && url.startsWith(baseUrl.origin) ? url.substring(baseUrl.origin.length) : url
-
-        if (pageOptions.screen) {
-            await page.emulateMediaType('screen')
-        }
-        signal?.throwIfAborted()
-        if (pageOptions.callback) {
-            debug('running user callback')
-            await runCallback({ dest, src: location }, 'callback', pageOptions.callback, page)
-        }
-        signal?.throwIfAborted()
-
-        const outPathRaw =
-            typeof pageOptions.path === 'function'
-                ? await runCallback({ dest, src: location }, 'path', pageOptions.path, new URL(url), page)
-                : pageOptions.path
-        signal?.throwIfAborted()
-
-        // resolve pdf output relative to astro output directory
-        const outPath = pathnameToFilepath(outPathRaw, outDir)
-
-        if (outPath.endsWith(sep) || outPath.endsWith('/')) {
-            throw new PageError(dest, `output path \`${outPath}\` is a directory`, { src: location })
-        }
-
-        const dir = dirname(outPath)
-        signal?.throwIfAborted()
-        await mkdir(dir, { recursive: true })
-
-        signal?.throwIfAborted()
-
-        const { fd, path, err } = await openFd(outPath, debug, signal)
-        const pathname = filepathToPathname(path, outDir)
-
-        if (!fd) {
-            let code = err instanceof Error && 'code' in err ? err.code : false
-            if (code === 'EEXIST') {
-                code = 'file already exists'
-            } else if (typeof code === 'string') {
-                code = 'error code ' + code
-            }
-            const message = typeof code === 'string' ? ': ' + code : ''
-            throw new PageError(dest, `failed to open \`${pathname}\`${message}`, { src: location })
-        }
-
-        try {
-            signal?.throwIfAborted()
-
-            const pdfOptions =
-                typeof pageOptions.pdf === 'function'
-                    ? await runCallback({ dest, src: location }, 'pdf', pageOptions.pdf, page)
-                    : pageOptions.pdf
-            signal?.throwIfAborted()
-
-            const stream = await page.createPDFStream(pdfOptions)
-            signal?.throwIfAborted()
-
-            await pipeToFd(stream, fd, signal)
-        } catch (err) {
-            await fd.close()
-            try {
-                // remove the created file if writing was not successful
-                await rm(path)
-                debug(`removed \`${path}\``)
-            } catch (e) {
-                debug(`failed to remove \`${path}\`: ${String(e)}`)
-            }
-            if (err instanceof PageError || err instanceof FatalError) {
-                throw err
-            }
-            const info = err instanceof Error ? `: [${err.name}] ${err.message}` : ''
-            throw new PageError(dest, 'failed to write pdf' + info, { cause: err, src: location })
-        } finally {
-            await fd.close()
-        }
-
-        signal?.throwIfAborted()
-
-        return {
-            src: location !== dest ? location : null,
-            location: dest,
-            output: {
-                path,
-                pathname
-            }
-        }
-    } finally {
-        if (!page.isClosed()) {
-            debug(`closing page for \`${location}\` (page.url: ${page.url()})`)
-            try {
-                // soft timeout page.close() if it takes long
-                // if it times out there is likely an issue which will cause it to never close
-                // the page will be closed when the browser or browser context is closed
-                const start = Date.now()
-                await Promise.race([
-                    page.close().then(() => {
-                        debug(`page closed for \`${location}\` in ${(Date.now() - start).toFixed()}ms`)
-                    }),
-                    new Promise((resolve) => setTimeout(resolve, 1000)).then(() => {
-                        debug(`page.close() for \`${location}\` is taking more than 1000ms`)
-                    })
-                ])
-            } catch (err) {
-                debug(bold(red(`failed to close page for \`${location}\`: `)) + String(err))
-            }
-        } else {
-            debug(yellow(`page for \`${location}\` has already been closed`))
-        }
-        const context = page.browserContext()
-        const contextStr = 'browser context' + (context.id ? ` (${context.id})` : '')
-        if (context !== page.browser().defaultBrowserContext()) {
-            if (!context.closed) {
-                debug(`closing ${contextStr} for \`${location}\``)
-                try {
-                    await context.close()
-                } catch (err) {
-                    debug(bold(red(`failed to close ${contextStr} for \`${location}\`: `)) + String(err))
-                }
-            } else {
-                debug(yellow(`${contextStr} for \`${location}\` has already been closed`))
-            }
-        }
-    }
-}
-
-class AbortPageLoad extends Error {
-    constructor() {
-        super('abort signal: abort page load')
-    }
+interface LoadPageResult {
+    status: number
+    statusText: string
+    redirectChain: string[]
 }
 
 export async function loadPage(
-    location: string,
-    baseUrl: URL | undefined,
     page: Page,
-    waitUntil: PuppeteerLifeCycleEvent | PuppeteerLifeCycleEvent[],
-    options: Pick<PageOptions, 'viewport' | 'navTimeout' | 'preCallback'> = {},
-    signal?: AbortSignal
-): Promise<Page> {
-    signal?.throwIfAborted()
-    if (page.url() !== 'about:blank' || page.isClosed()) {
-        throw new Error(`internal error: loadPage expects a new page`)
+    url: URL,
+    opts: {
+        baseUrl: URL | undefined
+        beforeLoad: ((opts: { page: Page }) => Promise<void> | void) | undefined
+        afterLoad: ((opts: { page: Page; response: HTTPResponse }) => Promise<void> | void) | undefined
+        waitUntil: PuppeteerLifeCycleEvent | PuppeteerLifeCycleEvent[] | undefined
+        viewport: Viewport | undefined
+        navTimeout: number | undefined
     }
+): Promise<LoadPageResult> {
+    const { baseUrl, beforeLoad, afterLoad, viewport, navTimeout, waitUntil } = opts
 
-    const { viewport, navTimeout, preCallback } = options
+    if (page.url() !== 'about:blank' || page.isClosed()) {
+        // TODO is this check necessary?
+        throw new Error('internal error: loadPage expects a new page')
+    }
 
     if (viewport) {
+        // this is useful for example when loading images
+        // where the browser may choose what image to load based on viewport size/density
         await page.setViewport(viewport)
     }
-    signal?.throwIfAborted()
-    if (typeof navTimeout === 'number') {
+
+    if (navTimeout !== undefined) {
         page.setDefaultNavigationTimeout(navTimeout)
     }
-    signal?.throwIfAborted()
-    if (typeof preCallback === 'function') {
-        await runCallback({ dest: location }, 'preCallback', preCallback, page)
+
+    if (beforeLoad) {
+        await runHook('beforeLoad', beforeLoad, { page })
     }
-    signal?.throwIfAborted()
 
-    return new Promise((resolve, reject) => {
-        let url: URL
-        try {
-            url = new URL(location, baseUrl)
-        } catch (err) {
-            reject(new PageError(location, 'invalid location', { cause: err }))
-            return
-        }
+    const res = await new Promise<HTTPResponse | null>((resolve, reject) => {
+        // this handles the following 3 cases separately
+        // 1. request failed
+        // 2. responds with error code
+        // 3. response ok
 
-        let dest = location
-
-        function rejectResponse(res: HTTPResponse) {
-            const title = res.status().toFixed() + (res.statusText() ? ' ' + res.statusText() : '')
-            reject(
-                new PageError(dest, title, {
-                    status: res.status(),
-                    src: location
-                })
-            )
-            signal?.removeEventListener('abort', onAbort)
-        }
-
-        const controller = new AbortController()
-
-        function onAbort() {
-            controller.abort(new AbortPageLoad())
-            signal?.removeEventListener('abort', onAbort)
-            const reason: unknown = signal?.reason
-            reject(reason instanceof Error ? reason : new Error('page load aborted unexpectedly', { cause: reason }))
-        }
-        signal?.addEventListener('abort', onAbort)
-
-        const requestListener = (req: HTTPRequest) => {
-            if (req.url() === new URL(dest, baseUrl).href) {
-                const err = req.failure()?.errorText ?? 'request failed'
-                page.off('response', responseListener)
-                page.off('requestfailed', requestListener)
-                controller.abort(new AbortPageLoad())
-                reject(new PageError(dest, err, { src: location }))
-            }
-        }
-        page.on('requestfailed', requestListener)
-
-        const responseListener = (res: HTTPResponse) => {
-            if (res.url() === new URL(dest, baseUrl).href) {
-                const s = res.status()
-                if (s >= 200 && s < 300) {
-                    page.off('response', responseListener)
-                    page.off('requestfailed', requestListener)
-                } else if (s >= 300 && s < 400) {
-                    const location = res.headers().location
-                    // check if it is a redirect
-                    // let puppeteer handle 3XX response codes which are not redirects
-                    if (typeof location === 'string') {
-                        const destUrl = new URL(res.headers().location, res.url())
-                        dest = destUrl.href
-                        if (baseUrl && dest.startsWith(baseUrl.origin)) {
-                            dest = dest.substring(baseUrl.origin.length)
-                        }
-                    }
-                } else if (s >= 400) {
-                    controller.abort(new AbortPageLoad())
-                    rejectResponse(res)
+        page.on('requestfailed', (req) => {
+            if (req.isNavigationRequest()) {
+                const failure = req.failure()
+                if (failure) {
+                    reject(new PageLoadFailed(failure.errorText, req, baseUrl))
                 }
             }
-        }
-        page.on('response', responseListener)
+        })
 
-        page.goto(url.href, { waitUntil, signal: controller.signal })
+        page.waitForNavigation({ waitUntil: 'domcontentloaded' })
             .then((res) => {
-                if (res === null) {
-                    reject(
-                        new PageError(location, 'did not navigate', {
-                            details:
-                                '`page.goto` returned null. this could mean navigation to about:blank or the same URL with a different hash.'
-                        })
-                    )
-                } else if (res.status() >= 400) {
-                    rejectResponse(res)
-                } else {
-                    resolve(page)
+                if (res && !res.ok()) {
+                    resolve(res)
                 }
+            })
+            .catch(() => {
+                return
+            })
+
+        page.goto(url.href, { waitUntil })
+            .then((res) => {
+                resolve(res)
             })
             .catch((err: unknown) => {
-                if (err instanceof AbortPageLoad) return
-                const message = err instanceof Error ? err.message : 'error while navigating'
-                reject(
-                    new PageError(dest, message, {
-                        cause: err,
-                        src: location
-                    })
-                )
-            })
-            .finally(() => {
-                signal?.removeEventListener('abort', onAbort)
+                const message = err instanceof Error ? err.message : null
+                reject(new PageLoadFailed(message, [url.href], baseUrl, { cause: err }))
             })
     })
+
+    if (res === null) {
+        throw new PageLoadFailed(`did not navigate`, [url.href], baseUrl)
+    } else if (res.status() >= 400) {
+        throw new PageLoadFailed(`${res.status().toFixed()} ${res.statusText()}`, res.request(), baseUrl)
+    }
+
+    if (afterLoad) {
+        await runHook('afterLoad', afterLoad, { page, response: res })
+    }
+
+    return {
+        status: res.status(),
+        statusText: res.statusText(),
+        redirectChain: cleanRedirectChain(res.request(), baseUrl)
+    }
+}
+
+type NonOptional<T> = {
+    [K in keyof T & {}]: T[K]
+}
+
+async function resolvePageOutputters(
+    page: Page,
+    pageOptions: Pick<PageOptions, 'pdf' | 'screenshot' | 'throwOnFail'>,
+    ctx: { logger: Logger; maxAttempts: number }
+) {
+    const { pdf, screenshot, throwOnFail } = pageOptions
+    const { logger, maxAttempts } = ctx
+    const outputters: Outputter[] = []
+    const pdfOutputs = await resolveOutputEntries<PDFOptions>(pdf, { page, logger }, { throwOnFail })
+    for (const p of pdfOutputs) {
+        const { output, options } = splitOutputOptions(p)
+        outputters.push(
+            createOutputter({
+                ...output,
+                generate: async (page) => {
+                    const [buffer] = await attemptTask(
+                        async () => {
+                            try {
+                                return await page.pdf(options)
+                            } catch (err) {
+                                const message = err instanceof Error ? ': ' + err.message : ''
+                                throw new Error(`Failed to generate PDF${message}`, { cause: err })
+                            }
+                        },
+                        maxAttempts,
+                        { logger }
+                    )
+                    return buffer
+                },
+                extname: 'pdf'
+            })
+        )
+    }
+    const screenshotOutputs = await resolveOutputEntries<ScreenshotOptions>(
+        screenshot,
+        { page, logger },
+        { type: 'png', throwOnFail }
+    )
+    for (const s of screenshotOutputs) {
+        const { output, options } = splitOutputOptions(s)
+        const extname = options.type === 'jpeg' ? 'jpg' : (options.type ?? 'png')
+        outputters.push(
+            createOutputter({
+                ...output,
+                generate: async (page) => {
+                    const [buffer] = await attemptTask(
+                        async () => {
+                            try {
+                                return await page.screenshot(options)
+                            } catch (err) {
+                                const message = err instanceof Error ? ': ' + err.message : ''
+                                throw new Error(`Failed to generate screenshot${message}`, { cause: err })
+                            }
+                        },
+                        maxAttempts,
+                        { logger }
+                    )
+                    return buffer
+                },
+                extname
+            })
+        )
+    }
+    // TODO add `PageOptions.outputs`
+    return outputters
+}
+
+export interface PageResult {
+    outPaths: string[]
+}
+
+export async function processPage(
+    location: string,
+    pageOptions: NonOptional<PageOptions>,
+    opts: {
+        outDir: URL
+        baseUrl: URL
+        browser: Browser
+        logger: Logger
+        signal?: AbortSignal
+    }
+): Promise<PageResult> {
+    const { outDir, browser, baseUrl, logger, signal } = opts
+    signal?.throwIfAborted()
+
+    const url = resolveLocation(location, baseUrl)
+
+    logger.debug(`starting processing of ${url.href}`)
+
+    const maxAttempts = Math.max(pageOptions.maxRetries ?? 0, 0) + 1
+
+    // 1. load page
+    const [{ page, redirectChain }, loadAttempt] = await attemptTask(
+        async () => {
+            const page = await newPage(browser, { isolated: pageOptions.isolated })
+            try {
+                // TODO before/afterLoad
+                const result = await loadPage(page, url, {
+                    ...pageOptions,
+                    baseUrl,
+                    beforeLoad: undefined,
+                    afterLoad: undefined
+                })
+                return { page, ...result }
+            } catch (err) {
+                await closePage(page)
+                throw err
+            }
+        },
+        maxAttempts,
+        { logger }
+    )
+    const loadAttemptInfo =
+        loadAttempt.attempt > 1
+            ? yellow(` (attempt ${loadAttempt.attempt.toFixed()}/${loadAttempt.maxAttempts.toFixed()})`)
+            : ''
+    logger.info(`Loaded ${redirectChain.join(' ➔ ')} ${dim(`+${loadAttempt.duration.toFixed()}ms`)}${loadAttemptInfo}`)
+
+    // TODO emulate media
+
+    // 2. generate outputs
+    const outputters = await resolvePageOutputters(page, pageOptions, { logger, maxAttempts })
+    const outPaths = await runOutputters(outputters, { outDir, page, logger, index: 0 })
+
+    return {
+        outPaths
+    }
 }

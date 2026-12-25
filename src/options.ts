@@ -1,12 +1,15 @@
 import type { AstroConfig } from 'astro'
 import type {
-    Browser,
-    LaunchOptions,
     Page,
+    PDFOptions,
+    ScreenshotOptions,
+    LaunchOptions,
     PuppeteerLifeCycleEvent,
-    PDFOptions as PuppeteerPDFOptions,
-    Viewport
+    Viewport,
+    Browser
 } from 'puppeteer'
+
+import type { OutputEntries, OutputOptions } from './output.js'
 
 /**
  * Specifies options for `astro-pdf`.
@@ -46,6 +49,7 @@ export interface Options {
      * The URL of the server, and optionally a function to close the server. Note that only the origin of the URL will be used.
      */
     server?: ((config: AstroConfig) => ServerOutput | Promise<ServerOutput>) | false
+    // TODO change how pdf and screenshot are handled
     /**
      * Default options to use for each page.
      *
@@ -233,24 +237,6 @@ export type PagesMap = Record<string, PagesEntry | PagesEntry[]> & {
  */
 export interface PageOptions {
     /**
-     * Specify the location where the PDF will be generated.
-     *
-     * @remarks
-     * This is treated like a `href` within the site, so absolute paths will be resolved relative to the root of the site.
-     * For example, `/path/to/file.pdf` and `path/to/file.pdf` are equivalent.
-     * If `path` contains certain special characters like `%`, you will need to encode those characters using {@link https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/encodeURI | `encodeURI`} or {@link https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/encodeURIComponent | `encodeURIComponent`}.
-     *
-     * If the path contains `[pathname]`, it will be substituted for the pathname of the page generated e.g. `/path/to/page` will be substituted into `[pathname].pdf` to get `/path/to/page.pdf`.
-     * If there are any redirects, the pathname will be the final location that is used to generate the PDF.
-     *
-     * `path` can also be a function which receives the final URL of the page and the {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`}.
-     * The function can return the path where the PDF will be generated as a string, or a Promise which will resolve to the path.
-     * The `url` parameter is equivalent to getting `new URL(page.url())`.
-     *
-     * @defaultValue `'[pathname].pdf'`
-     */
-    path: string | ((url: URL, page: Page) => string | Promise<string>)
-    /**
      * Use the CSS {@link https://developer.mozilla.org/en-US/docs/Web/CSS/@media#media_types | `screen` media type} instead of the default `print`.
      *
      * @remarks
@@ -258,13 +244,13 @@ export interface PageOptions {
      *
      * @defaultValue `false`
      */
-    screen: boolean
+    screen?: boolean
     /**
      * Used when Puppeteer is loading the page in {@link https://pptr.dev/api/puppeteer.page.goto | `Page.goto`}.
      *
      * @defaultValue `'networkidle2'`
      */
-    waitUntil: PuppeteerLifeCycleEvent | PuppeteerLifeCycleEvent[]
+    waitUntil?: PuppeteerLifeCycleEvent | PuppeteerLifeCycleEvent[]
     /**
      * {@link https://pptr.dev/api/puppeteer.page.setviewport | Set the viewport} for Puppeteer.
      *
@@ -284,15 +270,25 @@ export interface PageOptions {
      */
     navTimeout?: number
     /**
-     * Options to be passed to Puppeteer to specify how the PDF should be generated.
+     * Specifies PDF file(s) to generate. Each PDF is described by an object
+     * including the path and {@link https://pptr.dev/api/puppeteer.pdfoptions | other options to pass to Puppeteer}.
+     * Alternatively, a string can be used as a short form to specify the output path of the PDF.
      *
      * @remarks
      * If you pass a callback, it will be called with the {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`} once it is loaded.
-     * You can use this to {@link https://github.com/lameuler/astro-pdf/issues/77 | define dynamic page dimensions}.
-     *
-     * @defaultValue `{}`
+     * You can use this to dynamically specify the outputs based on the page contents.
      */
-    pdf: PDFOptions | ((page: Page) => PDFOptions | Promise<PDFOptions>)
+    pdf?: OutputEntries<(PDFOptions & OutputOptions) | string | undefined>
+    /**
+     * Specifies screenshot(s) to generate. Each screenshot is described by an object
+     * including the path and {@link https://pptr.dev/api/puppeteer.screenshotoptions | other options to pass to Puppeteer}.
+     * Alternatively, a string can be used as a short form to specify the output path of the screenshot.
+     *
+     * @remarks
+     * If you pass a callback, it will be called with the {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`} once it is loaded.
+     * You can use this to dynamically specify the outputs based on the page contents.
+     */
+    screenshot?: OutputEntries<(ScreenshotOptions & OutputOptions) | string | undefined>
     /**
      * The maximum number of times to retry loading and processing a page if there is an error.
      *
@@ -329,31 +325,23 @@ export interface PageOptions {
      * or {@link https://pptr.dev/api/puppeteer.page.setextrahttpheaders | HTTP headers} for the request.
      *
      * Note that the contents of the page will not be available as this is run before the page is loaded.
-     * If you need to access or modify the page contents, use the {@link callback | `callback` option }
+     * If you need to access or modify the page contents, use the {@link afterLoad | `afterLoad` option }
      *
      * @param page - The {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`}
      */
-    preCallback?: (page: Page) => void | Promise<void>
+    beforeLoad?: (page: Page) => void | Promise<void>
     /**
      * Receives a {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`} after the page has loaded.
      *
      * @remarks
-     * This callback is run before the PDF is generated.
+     * This callback is run right after the page is loaded and before any outputs are generated.
      *
-     * This can be used to modify the loaded page before generated the PDF, for example to remove certain elements, or {@link https://ler.quest/astro-pdf/loading-images/#lazily-loaded-images | eagerly load all images}.
+     * This can be used to modify the loaded page before any outputs are generated, for example to remove certain elements, or {@link https://ler.quest/astro-pdf/loading-images/#lazily-loaded-images | eagerly load all images}.
      *
      * @param page - The {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`}
      */
-    callback?: (page: Page) => void | Promise<void>
+    afterLoad?: (page: Page) => void | Promise<void>
 }
-
-/**
- * Options to pass to {@link https://pptr.dev/api/puppeteer.page.createpdfstream | Puppeteer's `page.createPDFStream()`} function.
- *
- * @remarks
- * The `path` property is omitted as it is unused. To specify the output path of PDF files, use the {@link PageOptions.path | `path` page option}.
- */
-export type PDFOptions = Omit<PuppeteerPDFOptions, 'path'>
 
 /**
  * The return type of the {@link Options.server | `server` option}.
@@ -376,15 +364,12 @@ export interface ServerOutput {
      *
      * If the function returns a promise, it will be awaited. Otherwise the return value is ignored.
      */
-    // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
-    close?: () => unknown | Promise<unknown>
+    close?: () => void | Promise<void>
 }
 
 export const defaultPageOptions = {
-    path: '[pathname].pdf',
     screen: false,
     waitUntil: 'networkidle2',
-    pdf: {},
     maxRetries: 0,
     throwOnFail: false,
     isolated: false
@@ -450,10 +435,6 @@ export function getPageOptions(
             const options = {
                 ...baseOptions,
                 ...partial
-            }
-            const path = options.path
-            if (typeof path === 'string' && path.includes('[pathname]')) {
-                options.path = defaultPathFunction(path)
             }
             result.push(options)
         }

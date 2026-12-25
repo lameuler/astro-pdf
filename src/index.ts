@@ -5,10 +5,10 @@
  * @module
  */
 import EventEmitter from 'node:events'
-import { extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type AstroConfig, type AstroIntegration } from 'astro'
 import { bgBlue, blue, bold, dim, green, red, yellow } from 'kleur/colors'
+import pMap from 'p-map'
 import { launch } from 'puppeteer'
 
 import { makeLogger } from './logger.js'
@@ -20,13 +20,13 @@ import {
     type PageOptions,
     type ServerOutput
 } from './options.js'
-import { FatalError, processPage } from './page.js'
-import { Runner } from './runner.js'
+import { processPage } from './page.js'
 import { astroPreview } from './server.js'
 import { VERSION } from './version.js'
 
 export type { Options, PageOptions, ServerOutput }
-export type { PagesEntry, PagesFunction, PagesMap, PDFOptions } from './options.js'
+export type { PagesEntry, PagesFunction, PagesMap } from './options.js'
+export type { OutputEntries, OutputOptions, PathFunction } from './output.js'
 
 /**
  * Creates the `astro-pdf` integration.
@@ -48,6 +48,7 @@ export type { PagesEntry, PagesFunction, PagesMap, PDFOptions } from './options.
  * ```
  */
 export default function pdf(options: Options): AstroIntegration {
+    // TODO remove cacheDir
     let cacheDir: string
     let astroConfig: AstroConfig
     return {
@@ -58,6 +59,25 @@ export default function pdf(options: Options): AstroIntegration {
                 cacheDir = fileURLToPath(config.cacheDir)
             },
             'astro:build:done': async (opts) => {
+                /*
+                broad overview of what needs to happen here. try to make all of them functions.
+                1. beforeAll hook
+                2. start preview server (make into a function)
+                3. launch browser (TODO change browser callback to allow returning custom browser)
+                4. resolve options, at least up to all the urls to load
+                5. for each page:
+                    a. run beforeLoad hook
+                    b. load the page, retry if necessary (with logging)
+                    c. run afterLoad hook
+                    d. resolve all the outputs with the loaded page
+                    e. for each output:
+                        i. run beforeOutput hook
+                        ii. run path function
+                        iii. generate the output (if not already generated in path), retrying as necessary
+                        iv. write the output to file (with logging)
+                        v. run afterOutput hook (maybe)
+                    f. return a list of outputs
+                */
                 const { dir, pages } = opts
                 const logger = makeLogger(opts.logger)
 
@@ -95,32 +115,28 @@ export default function pdf(options: Options): AstroIntegration {
                     } else {
                         logger.debug('running custom server')
                     }
-                    let url: URL | undefined = undefined
+                    let baseUrl: URL | undefined = undefined
                     let close: ServerOutput['close'] = undefined
                     if (serverFn) {
                         try {
                             const server = await serverFn(astroConfig)
-                            url = server.url
+                            baseUrl = server.url
                             close = server.close
                         } catch (e) {
                             throw new Error(`error when setting up server: ` + String(e), { cause: e })
                         }
-                        if (url) {
-                            logger.info(`using server at ${blue(url.href)}`)
+                        if (baseUrl) {
+                            logger.info(`using server at ${blue(baseUrl.href)}`)
                         } else {
                             logger.warn(`no url returned from server. all locations must be full urls.`)
                         }
                     }
+                    // TODO append base to baseUrl (depending on opts)
 
                     const browser = await launch(options.launch)
                     logger.debug(`launched browser ${await browser.version()}`)
 
                     const controller = new AbortController()
-
-                    function onDisconnected() {
-                        controller.abort(new FatalError('Fatal error: Browser disconnected unexpectedly'))
-                    }
-                    browser.on('disconnected', onDisconnected)
 
                     await Promise.all((await browser.pages()).map((page) => page.close()))
 
@@ -132,68 +148,39 @@ export default function pdf(options: Options): AstroIntegration {
                         queue.push(...arr.map((pageOptions) => ({ location, pageOptions })))
                     })
 
-                    const concurrency = Math.max(options.maxConcurrent ?? Number.POSITIVE_INFINITY, 1)
+                    const concurrency = Math.max(options.maxConcurrent ?? 3, 1)
 
                     const signal = controller.signal
                     EventEmitter.setMaxListeners(Math.min(queue.length, concurrency) + 1, signal)
 
-                    const env = {
-                        outDir,
-                        browser,
-                        baseUrl: url,
-                        signal,
-                        debug: (message: string) => {
-                            logger.debug(message)
-                        },
-                        warn: (message: string) => {
-                            logger.warn(message)
-                        }
-                    }
-
-                    const runner = new Runner(
-                        (entry, env) => processPage(entry.location, entry.pageOptions, env),
-                        env,
-                        concurrency,
-                        logger
-                    )
-
+                    const generated: string[] = []
                     try {
                         if (typeof options.browserCallback === 'function') {
                             await options.browserCallback(browser)
                         }
-                        await runner.run(queue)
+                        const results = await pMap(
+                            queue,
+                            ({ location, pageOptions }) =>
+                                processPage(location, pageOptions, { outDir, baseUrl, browser, logger, signal }),
+                            { concurrency, signal }
+                        )
+                        generated.push(...results.flatMap((res) => res.outPaths))
                     } catch (err) {
                         if (!signal.aborted) {
                             controller.abort(err)
                         }
                         throw err
                     } finally {
-                        browser.off('disconnected', onDisconnected)
                         await browser.close()
                         if (typeof close === 'function') {
                             await close()
-                        }
-
-                        const noExt = runner.generated.filter(({ path }) => extname(path) !== '.pdf').length
-                        if (noExt > 0) {
-                            logger.warn(
-                                `${noExt.toFixed()} file${noExt === 1 ? '' : 's'} generated without .pdf extension`
-                            )
-                        }
-
-                        if (runner.generated.length < queue.length) {
-                            const n = queue.length - runner.generated.length
-                            logger.error(red(`Failed to generate ${n.toFixed()} file${n === 1 ? '' : 's'}`))
                         }
                     }
 
                     if (typeof options.runAfter === 'function') {
                         logger.info(dim('running runAfter hook...'))
                         const runStart = Date.now()
-                        await options.runAfter(
-                            dir,
-                            runner.generated.map(({ pathname }) => pathname)
-                        )
+                        await options.runAfter(dir, generated)
                         logger.debug(`finished running runAfter hook in ${(Date.now() - runStart).toFixed()}ms`)
                     }
 

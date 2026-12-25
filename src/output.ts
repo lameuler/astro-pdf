@@ -2,27 +2,24 @@ import { writeFile as nodeWriteFile } from 'node:fs/promises'
 import { resolve as nodeResolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { blue, cyan, dim, green, magenta, red, yellow } from 'kleur/colors'
+import { dim } from 'kleur/colors'
 import type { Page } from 'puppeteer'
 
 import type { Logger } from './logger.js'
 
-const colours = [red, yellow, green, cyan, blue, magenta]
-
 interface OutputContext {
     page: Page
-    logger: Logger
     resolve: (...paths: string[]) => string
     writeFile: (file: string, data: Uint8Array) => Promise<void>
 }
 
 export type Outputter = (ctx: OutputContext) => void | Promise<void>
 
-function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger; index: number }): {
+function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }): {
     outputs: () => string[]
     context: OutputContext
 } {
-    const { page, logger, index: i } = opts
+    const { page, logger } = opts
 
     const start = Date.now()
     let previous = start
@@ -48,10 +45,8 @@ function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger; in
         try {
             await nodeWriteFile(path, data, { flag: 'wx' })
             outputs.push(path)
-            const index = typeof i === 'number' && i >= 0 ? `[${i.toFixed()}]` : ''
             const dur = `(+${timeInterval().toFixed()}ms)`
-            const colour = colours[i % colours.length]
-            logger.info(`${dim(colour(index))} ${colour('▶︎')} ${rel} ${dim(dur)}`)
+            logger.info(`▶︎ ${rel} ${dim(dur)}`)
         } catch (err) {
             if (err instanceof Error) {
                 // TODO specifically handle EEXIST, EISDIR etc?
@@ -65,7 +60,6 @@ function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger; in
     return {
         context: {
             page,
-            logger,
             resolve,
             writeFile
         },
@@ -78,24 +72,23 @@ function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger; in
 export type PathFunction = (ctx: {
     generate: () => Promise<Uint8Array>
     page: Page
-    logger: Logger
     extname: string
 }) => string | false | Promise<string | false>
 
 export interface OutputOptions {
     path: string | PathFunction
-    beforeOutput?: (ctx: { page: Page; logger: Logger }) => Promise<void> | void
+    beforeOutput?: (ctx: { page: Page }) => Promise<void> | void
     throwOnFail?: boolean
 }
 
 export function createOutputter(
     opts: OutputOptions & { generate: (page: Page) => Promise<Uint8Array>; extname: string }
 ): Outputter {
-    return async ({ page, logger, writeFile }) => {
+    return async ({ page, writeFile }) => {
         try {
             if (typeof opts.beforeOutput === 'function') {
                 // TODO error handling & debug logging
-                await opts.beforeOutput({ page, logger })
+                await opts.beforeOutput({ page })
             }
             let buffer: Uint8Array | null = null
             const generate = async () => {
@@ -106,9 +99,7 @@ export function createOutputter(
                 return buffer
             }
             const path =
-                typeof opts.path === 'function'
-                    ? await opts.path({ generate, page, logger, extname: opts.extname })
-                    : opts.path
+                typeof opts.path === 'function' ? await opts.path({ generate, page, extname: opts.extname }) : opts.path
             if (typeof path === 'string') {
                 const data = await generate()
                 await writeFile(path, data)
@@ -116,13 +107,11 @@ export function createOutputter(
                 // TODO skipped
             }
         } catch (err) {
-            // throwOnFail is true by default
-            if (opts.throwOnFail === false) {
-                // TODO logging
-                return
-            } else {
+            if (opts.throwOnFail) {
                 // TODO err handling
                 throw err
+            } else {
+                // TODO logging
             }
         }
     }
@@ -148,7 +137,7 @@ export type OutputEntries<T extends OutputOptions | string | undefined> =
 export async function resolveOutputEntries<T>(
     entries: OutputEntries<(T & OutputOptions) | string | undefined>,
     ctx: { page: Page; logger: Logger },
-    base: T
+    base: T & Omit<OutputOptions, 'path'>
 ): Promise<(T & OutputOptions)[]> {
     const intermediate = typeof entries === 'function' ? await entries(ctx) : entries
     const list = Array.isArray(intermediate) ? intermediate : [intermediate]
@@ -158,7 +147,21 @@ export async function resolveOutputEntries<T>(
             continue
         } else if (typeof entry === 'string') {
             resolved.push({ ...base, path: entry })
+        } else {
+            resolved.push(entry)
         }
     }
     return resolved
+}
+
+export function splitOutputOptions<T>(opts: T & OutputOptions): {
+    output: OutputOptions
+    options: Omit<T, keyof OutputOptions>
+} {
+    const { beforeOutput, path, throwOnFail, ...options } = opts
+    const output: OutputOptions = { beforeOutput, path, throwOnFail }
+    return {
+        output,
+        options
+    }
 }
