@@ -15,6 +15,12 @@ interface OutputContext {
 
 export type Outputter = (ctx: OutputContext) => void | Promise<void>
 
+export class PageOutputError extends Error {
+    constructor(message: string) {
+        
+    }
+}
+
 function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }): {
     outputs: () => string[]
     context: OutputContext
@@ -40,7 +46,7 @@ function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }):
         const rel = relative(outDir, path)
         // check if the path is outside the output directory
         if (rel.startsWith('..')) {
-            throw new Error() // TODO
+            throw new Error(`'${file}' is outside of the output directory`) // TODO
         }
         try {
             await nodeWriteFile(path, data, { flag: 'wx' })

@@ -120,6 +120,7 @@ export default function pdf(options: Options): AstroIntegration {
                     if (serverFn) {
                         try {
                             const server = await serverFn(astroConfig)
+                            // TODO change how base is handled
                             baseUrl = server.url
                             close = server.close
                         } catch (e) {
