@@ -15,56 +15,7 @@ import type { Logger } from './logger.js'
 import type { PageOptions } from './options.js'
 import { createOutputter, type Outputter, resolveOutputEntries, runOutputters, splitOutputOptions } from './output.js'
 import { attemptTask } from './runner.js'
-
-function cleanBaseUrl(url: URL) {
-    let pathname = url.pathname
-    if (!pathname.endsWith('/')) {
-        pathname += '/'
-    }
-    return url.origin + pathname
-}
-
-function resolveLocation(location: string, baseUrl: URL | undefined): URL {
-    try {
-        if (location.startsWith('http:') || location.startsWith('https:') || location.startsWith('file:')) {
-            // recognize full urls and file urls
-            return new URL(location)
-        } else if (baseUrl) {
-            // treat the location as a path to append to baseUrl
-            const baseHref = cleanBaseUrl(baseUrl)
-            if (location.startsWith('/')) {
-                location += '.'
-            }
-            const url = new URL(location, baseHref)
-            if (url.href.startsWith(baseHref)) {
-                return url
-            } else {
-                throw new Error('is outside of the base URL')
-            }
-        }
-    } catch {
-        // TODO error class
-        throw new Error(`invalid location '${location}'`)
-    }
-    // TODO
-    throw new Error('')
-}
-
-function cleanRedirectChain(locationsOrRequest: string[] | HTTPRequest, baseUrl: URL | undefined): string[] {
-    const urls: string[] = []
-    if (locationsOrRequest instanceof HTTPRequest) {
-        urls.push(
-            ...locationsOrRequest
-                .redirectChain()
-                .concat(locationsOrRequest)
-                .map((r) => r.url())
-        )
-    } else {
-        urls.push(...locationsOrRequest)
-    }
-    const base = baseUrl ? cleanBaseUrl(baseUrl) : null
-    return urls.map((url) => (base && url.startsWith(base) ? url.slice(base.length - 1) : url))
-}
+import { resolveLocation, cleanRedirectChain } from './utils/url.js'
 
 function runHook<I extends unknown[], O>(name: string, hook: (...input: I) => O, ...params: I): O {
     try {
