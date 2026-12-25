@@ -16,6 +16,7 @@ import {
     defaultPageOptions,
     getPageOptions,
     mergePages,
+    ResolvedPageOptions,
     type Options,
     type PageOptions,
     type ServerOutput
@@ -26,7 +27,7 @@ import { VERSION } from './version.js'
 
 export type { Options, PageOptions, ServerOutput }
 export type { PagesEntry, PagesFunction, PagesMap } from './options.js'
-export type { OutputEntries, OutputOptions, PathFunction } from './output.js'
+export type { OutputEntries, OutputOptions, PathFunction, Outputter } from './output.js'
 
 /**
  * Creates the `astro-pdf` integration.
@@ -77,11 +78,13 @@ export default function pdf(options: Options): AstroIntegration {
                         iv. write the output to file (with logging)
                         v. run afterOutput hook (maybe)
                     f. return a list of outputs
+                6. run afterAll hook with generated pages
                 */
                 const { dir, pages } = opts
                 const logger = makeLogger(opts.logger)
 
                 if (typeof cacheDir !== 'string') {
+                    // TODO REMOVE
                     logger.error('cacheDir is undefined. ending execution...')
                     return
                 }
@@ -103,8 +106,7 @@ export default function pdf(options: Options): AstroIntegration {
                         logger.debug(`finished running runBefore hook in ${(Date.now() - runStart).toFixed()}ms`)
                     }
 
-                    const outDir = fileURLToPath(dir)
-
+                    // TODO refactor out the server stuff into a separate fn
                     // run astro preview
                     let serverFn = options.server
                     if (serverFn === false) {
@@ -134,6 +136,7 @@ export default function pdf(options: Options): AstroIntegration {
                     }
                     // TODO append base to baseUrl (depending on opts)
 
+                    // TODO allow launch to also a be function for cases needing to fully control the browser instance
                     const browser = await launch(options.launch)
                     logger.debug(`launched browser ${await browser.version()}`)
 
@@ -143,7 +146,7 @@ export default function pdf(options: Options): AstroIntegration {
 
                     const { locations, map, fallback } = mergePages(pages, options.pages)
 
-                    const queue: { location: string; pageOptions: PageOptions }[] = []
+                    const queue: { location: string; pageOptions: ResolvedPageOptions }[] = []
                     locations.forEach((location) => {
                         const arr = getPageOptions(location, basePageOptions, map, fallback)
                         queue.push(...arr.map((pageOptions) => ({ location, pageOptions })))
@@ -162,7 +165,7 @@ export default function pdf(options: Options): AstroIntegration {
                         const results = await pMap(
                             queue,
                             ({ location, pageOptions }) =>
-                                processPage(location, pageOptions, { outDir, baseUrl, browser, logger, signal }),
+                                processPage(location, pageOptions, { outDir: dir, baseUrl, browser, logger, signal }),
                             { concurrency, signal }
                         )
                         generated.push(...results.flatMap((res) => res.outPaths))

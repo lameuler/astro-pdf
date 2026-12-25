@@ -13,7 +13,7 @@ import {
 import { closePage, newPage } from './browser.js'
 import { createGenerateFn, createPdfTask, createScreenshotTask } from './generate.js'
 import type { Logger } from './logger.js'
-import type { PageOptions } from './options.js'
+import type { ResolvedPageOptions } from './options.js'
 import { createOutputter, type Outputter, resolveOutputEntries, runOutputters, splitOutputOptions } from './output.js'
 import { attemptTask } from './runner.js'
 import { resolveLocation, cleanRedirectChain } from './utils/url.js'
@@ -140,19 +140,14 @@ export async function loadPage(
     }
 }
 
-type NonOptional<T> = {
-    [K in keyof T & {}]: T[K]
-}
-
 async function resolvePageOutputters(
     page: Page,
-    pageOptions: Pick<PageOptions, 'pdf' | 'screenshot' | 'throwOnFail'>,
+    pageOptions: Pick<ResolvedPageOptions, 'pdf' | 'screenshot' | 'outputs' | 'throwOnFail'>,
     ctx: { logger: Logger; maxAttempts: number }
 ) {
-    const { pdf, screenshot, throwOnFail } = pageOptions
-    const { logger } = ctx
+    const { pdf, screenshot, outputs, throwOnFail } = pageOptions
     const outputters: Outputter[] = []
-    const pdfOutputs = await resolveOutputEntries<PDFOptions>(pdf, { page, logger }, { throwOnFail })
+    const pdfOutputs = await resolveOutputEntries<PDFOptions>(pdf, { page }, { throwOnFail })
     for (const p of pdfOutputs) {
         const { output, options } = splitOutputOptions(p)
         outputters.push(
@@ -165,7 +160,7 @@ async function resolvePageOutputters(
     }
     const screenshotOutputs = await resolveOutputEntries<ScreenshotOptions>(
         screenshot,
-        { page, logger },
+        { page },
         { type: 'png', throwOnFail }
     )
     for (const s of screenshotOutputs) {
@@ -179,7 +174,9 @@ async function resolvePageOutputters(
             })
         )
     }
-    // TODO add `PageOptions.outputs: Outputter[]`
+    if (outputs) {
+        outputters.push(...outputs)
+    }
     return outputters
 }
 
@@ -189,10 +186,10 @@ export interface PageResult {
 
 export async function processPage(
     location: string,
-    pageOptions: NonOptional<PageOptions>,
+    pageOptions: ResolvedPageOptions,
     opts: {
         outDir: URL
-        baseUrl: URL
+        baseUrl: URL | undefined
         browser: Browser
         logger: Logger
         signal?: AbortSignal
@@ -212,7 +209,6 @@ export async function processPage(
         async () => {
             const page = await newPage(browser, { isolated: pageOptions.isolated })
             try {
-                // TODO before/afterLoad
                 const result = await loadPage(page, url, {
                     ...pageOptions,
                     baseUrl,
@@ -234,7 +230,7 @@ export async function processPage(
             : ''
     logger.info(`Loaded ${redirectChain.join(' ➔ ')} ${dim(`+${loadAttempt.duration.toFixed()}ms`)}${loadAttemptInfo}`)
 
-    // TODO emulate media
+    // TODO emulate media (or do this before page load?)
 
     // 2. generate outputs
     const outputters = await resolvePageOutputters(page, pageOptions, { logger, maxAttempts })

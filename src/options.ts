@@ -9,7 +9,7 @@ import type {
     Browser
 } from 'puppeteer'
 
-import type { OutputEntries, OutputOptions } from './output.js'
+import type { OutputEntries, OutputOptions, Outputter } from './output.js'
 
 /**
  * Specifies options for `astro-pdf`.
@@ -100,6 +100,9 @@ export interface Options {
     browserCallback?: (browser: Browser) => void | Promise<void>
 }
 
+// TODO need to relook at the default behaviours for entries
+// TODO `true` doesnt make sense anymore since `path` cannot be `true` anymore
+// TODO `string` maybe also not. perhaps keep but have warning
 /**
  * Defines the options for generating a single PDF file in a {@link PagesMap | `PagesMap`} or {@link PagesFunction | `PagesFunction`}.
  *
@@ -109,7 +112,7 @@ export interface Options {
  * `PagesEntry` can be an object to specify {@link PageOptions | `PageOptions`}.
  * Any missing options will inherit from the {@link Options.baseOptions | `baseOptions`} if given, otherwise the default options of `PageOptions` will be used.
  *
- * If a `PagesEntry` is a `string`, it will be used as the {@link PageOptions.path | `path`} option.
+ * If a `PagesEntry` is a `string`, it will be used as the {@link OutputOptions.path | `path`} option for generating a PDF.
  *
  * If it is `true`, then the page will be generated completely using the base or default options.
  *
@@ -273,6 +276,13 @@ export interface PageOptions {
      * Specifies PDF file(s) to generate. Each PDF is described by an object
      * including the path and {@link https://pptr.dev/api/puppeteer.pdfoptions | other options to pass to Puppeteer}.
      * Alternatively, a string can be used as a short form to specify the output path of the PDF.
+     * 
+     * To specify the output path, you can either provide a string,
+     * or a function to dynamically set the path based on the page or PDF contents,
+     * and can return `false` to skip the output.
+     * 
+     * See {@link OutputOptions | `OutputOptions`} for more details on the astro-pdf specific options,
+     * including a callback to run before output generation and error handling options.
      *
      * @remarks
      * If you pass a callback, it will be called with the {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`} once it is loaded.
@@ -283,12 +293,26 @@ export interface PageOptions {
      * Specifies screenshot(s) to generate. Each screenshot is described by an object
      * including the path and {@link https://pptr.dev/api/puppeteer.screenshotoptions | other options to pass to Puppeteer}.
      * Alternatively, a string can be used as a short form to specify the output path of the screenshot.
+     * 
+     * To specify the output path, you can either provide a string,
+     * or a function to dynamically set the path based on the page or image contents,
+     * and can return `false` to skip the output.
+     * 
+     * See {@link OutputOptions | `OutputOptions`} for more details on the astro-pdf specific options,
+     * including a callback to run before output generation and error handling options.
      *
      * @remarks
      * If you pass a callback, it will be called with the {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`} once it is loaded.
      * You can use this to dynamically specify the outputs based on the page contents.
      */
     screenshot?: OutputEntries<(ScreenshotOptions & OutputOptions) | string | undefined>
+    /**
+     * Specifies custom {@link Outputter | outputter functions } to generate outputs for the page.
+     * 
+     * These can be used to generate any output from the page beyond the built-in
+     * {@link PageOptions.pdf | pdf} and {@link PageOptions.screenshot | screenshot} outputs
+     */
+    outputs?: Outputter[]
     /**
      * The maximum number of times to retry loading and processing a page if there is an error.
      *
@@ -331,6 +355,11 @@ export interface PageOptions {
      */
     beforeLoad?: (page: Page) => void | Promise<void>
     /**
+     * @deprecated
+     * Alias for {@link beforeLoad}
+     */
+    preCallback?: PageOptions['beforeLoad']
+    /**
      * Receives a {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`} after the page has loaded.
      *
      * @remarks
@@ -341,6 +370,11 @@ export interface PageOptions {
      * @param page - The {@link https://pptr.dev/api/puppeteer.page | Puppeteer `Page`}
      */
     afterLoad?: (page: Page) => void | Promise<void>
+    /**
+     * @deprecated
+     * Alias for {@link afterLoad}
+     */
+    callback?: PageOptions['afterLoad']
 }
 
 /**
@@ -367,13 +401,27 @@ export interface ServerOutput {
     close?: () => void | Promise<void>
 }
 
+type NonOptional<T> = {
+    [K in keyof T & {}]: T[K]
+}
+
+// the deprecated properties should be removed when resolving page options
+export type ResolvedPageOptions = Omit<NonOptional<PageOptions>, 'callback' | 'preCallback'>
+
 export const defaultPageOptions = {
     screen: false,
     waitUntil: 'networkidle2',
     maxRetries: 0,
     throwOnFail: false,
-    isolated: false
-} satisfies PageOptions
+    isolated: false,
+    navTimeout: undefined,
+    viewport: undefined,
+    pdf: undefined,
+    screenshot: undefined,
+    outputs: undefined,
+    beforeLoad: undefined,
+    afterLoad: undefined
+} satisfies ResolvedPageOptions
 
 export type CleanedMap = Record<string, Exclude<PagesEntry, null | undefined>[]>
 
@@ -422,16 +470,18 @@ export function mergePages(builtPages: { pathname: string }[], pages: PagesFunct
 
 export function getPageOptions(
     location: string,
-    baseOptions: PageOptions,
+    baseOptions: ResolvedPageOptions,
     map: CleanedMap,
     fallback: PagesFunction
-): PageOptions[] {
+): ResolvedPageOptions[] {
     const pageOptions = map[location] ?? fallback(location)
     const arr = Array.isArray(pageOptions) ? pageOptions : [pageOptions]
-    const result: PageOptions[] = []
+    const result: ResolvedPageOptions[] = []
     for (const opts of arr) {
         if (opts) {
             const partial = typeof opts === 'object' ? opts : typeof opts === 'string' ? { path: opts } : {}
+            // TODO extract out the deprecated alias properties: preCallback callback
+            // TODO and log depr warning + assign it back to beforeLoad afterLoad
             const options = {
                 ...baseOptions,
                 ...partial

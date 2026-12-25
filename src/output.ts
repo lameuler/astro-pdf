@@ -7,6 +7,9 @@ import type { Page } from 'puppeteer'
 
 import type { Logger } from './logger.js'
 
+/**
+ * @inline
+ */
 export interface OutputContext {
     page: Page
     resolve: (...paths: string[]) => string
@@ -152,11 +155,11 @@ export async function runOutputters(
 export type OutputEntries<T extends OutputOptions | string | undefined> =
     | T
     | T[]
-    | ((ctx: { page: Page; logger: Logger }) => T | T[] | Promise<T | T[]>)
+    | ((ctx: { page: Page }) => T | T[] | Promise<T | T[]>)
 
 export async function resolveOutputEntries<T>(
     entries: OutputEntries<(T & OutputOptions) | string | undefined>,
-    ctx: { page: Page; logger: Logger },
+    ctx: { page: Page },
     base: T & Omit<OutputOptions, 'path'>
 ): Promise<(T & OutputOptions)[]> {
     const intermediate = typeof entries === 'function' ? await entries(ctx) : entries
