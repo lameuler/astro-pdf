@@ -18,11 +18,23 @@ interface OutputContext {
 
 export type Outputter = (ctx: OutputContext) => void | Promise<void>
 
-function createOutputContext(opts: { dir: URL; page: Page; logger: Logger; index: number }): OutputContext {
-    const { dir, page, logger, index: i } = opts
+function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger; index: number }): {
+    outputs: () => string[]
+    context: OutputContext
+} {
+    const { page, logger, index: i } = opts
 
     const start = Date.now()
-    const outDir = fileURLToPath(dir)
+    let previous = start
+    const timeInterval = () => {
+        const interval = Date.now() - previous
+        previous = Date.now()
+        return interval
+    }
+
+    const outputs: string[] = []
+
+    const outDir = fileURLToPath(opts.outDir)
 
     const resolve = (...paths: string[]) => nodeResolve(...paths, outDir)
 
@@ -35,10 +47,10 @@ function createOutputContext(opts: { dir: URL; page: Page; logger: Logger; index
         }
         try {
             await nodeWriteFile(path, data, { flag: 'wx' })
+            outputs.push(path)
             const index = typeof i === 'number' && i >= 0 ? `[${i.toFixed()}]` : ''
-            const dur = `(+${(Date.now() - start).toFixed()}ms)`
+            const dur = `(+${timeInterval().toFixed()}ms)`
             const colour = colours[i % colours.length]
-            // the duration doesnt really make sense if writeFile is called multiple times (but does it matter)
             logger.info(`${dim(colour(index))} ${colour('▶︎')} ${rel} ${dim(dur)}`)
         } catch (err) {
             if (err instanceof Error) {
@@ -51,10 +63,15 @@ function createOutputContext(opts: { dir: URL; page: Page; logger: Logger; index
     }
 
     return {
-        page,
-        logger,
-        resolve,
-        writeFile
+        context: {
+            page,
+            logger,
+            resolve,
+            writeFile
+        },
+        outputs: () => {
+            return [...outputs]
+        }
     }
 }
 
@@ -100,12 +117,14 @@ export function createOutputter(
 
 export async function runOutputters(
     outputters: Outputter[],
-    opts: { dir: URL; page: Page; logger: Logger; index: number }
+    opts: { outDir: URL; page: Page; logger: Logger; index: number }
 ) {
+    const { outputs, context } = createOutputContext(opts)
     // outputters are run sequentially as they all use the same page
     for (const outputter of outputters) {
-        await outputter(createOutputContext(opts))
+        await outputter(context)
     }
+    return outputs()
 }
 
 export type OutputEntries<T extends OutputOptions | string | undefined> =
