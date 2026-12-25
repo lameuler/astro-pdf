@@ -7,7 +7,7 @@ import type { Page } from 'puppeteer'
 
 import type { Logger } from './logger.js'
 
-interface OutputContext {
+export interface OutputContext {
     page: Page
     resolve: (...paths: string[]) => string
     writeFile: (file: string, data: Uint8Array) => Promise<void>
@@ -16,9 +16,9 @@ interface OutputContext {
 export type Outputter = (ctx: OutputContext) => void | Promise<void>
 
 export class PageOutputError extends Error {
-    constructor(message: string) {
-        
-    }
+    // TODO is this necessary
+    // what additional stuff does this need to store
+    // or is it just for checking error type
 }
 
 function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }): {
@@ -27,6 +27,7 @@ function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }):
 } {
     const { page, logger } = opts
 
+    // this measures the time interval between every file output for a specific Page
     const start = Date.now()
     let previous = start
     const timeInterval = () => {
@@ -41,6 +42,11 @@ function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }):
 
     const resolve = (...paths: string[]) => nodeResolve(...paths, outDir)
 
+    // this is used by outputters to output files in a standardised way that
+    // 1. ensures the path is in the astro output directory
+    // 2. logs the output with the time interval since the last writeFile
+    // 3. records all the outputs
+    // 4. handles any errors
     const writeFile = async (file: string, data: Uint8Array) => {
         const path = resolve(file)
         const rel = relative(outDir, path)
@@ -81,6 +87,10 @@ export type PathFunction = (ctx: {
     extname: string
 }) => string | false | Promise<string | false>
 
+// any new keys added must also be added to the splitOutputOptions function
+/**
+ * hi
+ */
 export interface OutputOptions {
     path: string | PathFunction
     beforeOutput?: (ctx: { page: Page }) => Promise<void> | void
@@ -93,9 +103,13 @@ export function createOutputter(
     return async ({ page, writeFile }) => {
         try {
             if (typeof opts.beforeOutput === 'function') {
-                // TODO error handling & debug logging
+                // TODO error handling (wrap in an error with callback name?) & debug logging
                 await opts.beforeOutput({ page })
             }
+            // normally the output is generate after path is computed
+            // as path can be false to skip output generation
+            // however in the case that the path needs the output e.g. hash,
+            // it can call generate() ahead of time, and the result is stored
             let buffer: Uint8Array | null = null
             const generate = async () => {
                 if (buffer !== null) {
@@ -110,7 +124,7 @@ export function createOutputter(
                 const data = await generate()
                 await writeFile(path, data)
             } else {
-                // TODO skipped
+                // TODO skipped (logging)
             }
         } catch (err) {
             if (opts.throwOnFail) {
@@ -160,11 +174,17 @@ export async function resolveOutputEntries<T>(
     return resolved
 }
 
+/**
+ * extracts out the astro-pdf specific output options from the options to pass to puppeteer
+ * the `path` will be handled by astro-pdf and should never to passed to puppeteer
+ */
 export function splitOutputOptions<T>(opts: T & OutputOptions): {
     output: OutputOptions
     options: Omit<T, keyof OutputOptions>
 } {
+    // all the keys from OutputOptions must be put here
     const { beforeOutput, path, throwOnFail, ...options } = opts
+    // and here also
     const output: OutputOptions = { beforeOutput, path, throwOnFail }
     return {
         output,

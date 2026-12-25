@@ -11,6 +11,7 @@ import {
 } from 'puppeteer'
 
 import { closePage, newPage } from './browser.js'
+import { createGenerateFn, createPdfTask, createScreenshotTask } from './generate.js'
 import type { Logger } from './logger.js'
 import type { PageOptions } from './options.js'
 import { createOutputter, type Outputter, resolveOutputEntries, runOutputters, splitOutputOptions } from './output.js'
@@ -90,6 +91,8 @@ export async function loadPage(
         // 3. response ok
 
         page.on('requestfailed', (req) => {
+            // immediately reject if request fails
+            // this gives a better error text than the error throw by page.goto
             if (req.isNavigationRequest()) {
                 const failure = req.failure()
                 if (failure) {
@@ -100,6 +103,8 @@ export async function loadPage(
 
         page.waitForNavigation({ waitUntil: 'domcontentloaded' })
             .then((res) => {
+                // if it responds with error code, resolve the promise early
+                // instead of waiting until the specified waitUntil
                 if (res && !res.ok()) {
                     resolve(res)
                 }
@@ -145,7 +150,7 @@ async function resolvePageOutputters(
     ctx: { logger: Logger; maxAttempts: number }
 ) {
     const { pdf, screenshot, throwOnFail } = pageOptions
-    const { logger, maxAttempts } = ctx
+    const { logger } = ctx
     const outputters: Outputter[] = []
     const pdfOutputs = await resolveOutputEntries<PDFOptions>(pdf, { page, logger }, { throwOnFail })
     for (const p of pdfOutputs) {
@@ -153,21 +158,7 @@ async function resolvePageOutputters(
         outputters.push(
             createOutputter({
                 ...output,
-                generate: async (page) => {
-                    const [buffer] = await attemptTask(
-                        async () => {
-                            try {
-                                return await page.pdf(options)
-                            } catch (err) {
-                                const message = err instanceof Error ? ': ' + err.message : ''
-                                throw new Error(`Failed to generate PDF${message}`, { cause: err })
-                            }
-                        },
-                        maxAttempts,
-                        { logger }
-                    )
-                    return buffer
-                },
+                generate: createGenerateFn(createPdfTask(options), ctx),
                 extname: 'pdf'
             })
         )
@@ -183,26 +174,12 @@ async function resolvePageOutputters(
         outputters.push(
             createOutputter({
                 ...output,
-                generate: async (page) => {
-                    const [buffer] = await attemptTask(
-                        async () => {
-                            try {
-                                return await page.screenshot(options)
-                            } catch (err) {
-                                const message = err instanceof Error ? ': ' + err.message : ''
-                                throw new Error(`Failed to generate screenshot${message}`, { cause: err })
-                            }
-                        },
-                        maxAttempts,
-                        { logger }
-                    )
-                    return buffer
-                },
+                generate: createGenerateFn(createScreenshotTask(options), ctx),
                 extname
             })
         )
     }
-    // TODO add `PageOptions.outputs`
+    // TODO add `PageOptions.outputs: Outputter[]`
     return outputters
 }
 
