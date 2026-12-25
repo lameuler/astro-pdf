@@ -9,11 +9,11 @@
         "astro": "astro"
     },
     "dependencies": {
-        "@astrojs/check": "^0.9.9",
-        "@astrojs/svelte": "^8.1.2",
-        "@lameuler/atlas": "^3.0.0",
-        "astro": "^6.4.0",
-        "shiki": "^4.2.0",
+        "@astrojs/check": "^0.9.12",
+        "@astrojs/svelte": "^9.1.7",
+        "@lameuler/atlas": "^3.1.0",
+        "astro": "^7.5.3",
+        "shiki": "^4.8.2",
         "svelte": "^5.56.3",
         "typescript": "^6.0.3"
     }
