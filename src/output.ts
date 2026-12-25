@@ -132,14 +132,14 @@ export type OutputEntries<T extends OutputOptions | string | undefined> =
     | T[]
     | ((ctx: { page: Page; logger: Logger }) => T | T[] | Promise<T | T[]>)
 
-export async function resolveOutputEntries<T extends OutputOptions>(
-    entries: OutputEntries<OutputOptions | string | undefined>,
+export async function resolveOutputEntries<T>(
+    entries: OutputEntries<(T & OutputOptions) | string | undefined>,
     ctx: { page: Page; logger: Logger },
     base: T
-): Promise<T[]> {
+): Promise<(T & OutputOptions)[]> {
     const intermediate = typeof entries === 'function' ? await entries(ctx) : entries
     const list = Array.isArray(intermediate) ? intermediate : [intermediate]
-    const resolved: T[] = []
+    const resolved: (T & OutputOptions)[] = []
     for (const entry of list) {
         if (entry === undefined) {
             continue
