@@ -10,11 +10,11 @@
         "!dist/**/*.map"
     ],
     "scripts": {
-        "build": "tsup && tsc",
+        "build": "tsdown",
         "prepack": "pnpm run build",
-        "test": "tsc -p test && vitest run",
+        "test": "tsc && tsc -p test && vitest run",
         "coverage": "vitest run --coverage",
-        "lint": "eslint src test eslint.config.js vitest.config.ts tsup.config.ts",
+        "lint": "eslint src test eslint.config.js vitest.config.ts tsdown.config.ts",
         "lint:docs": "eslint docs/astro.config.mjs docs/src/content.config.ts",
         "format": "prettier . --write",
         "format:check": "prettier . --check",
@@ -59,7 +59,7 @@
         "globals": "^17.6.0",
         "pdf2json": "^4.0.3",
         "prettier": "^3.8.4",
-        "tsup": "^8.5.1",
+        "tsdown": "0.22.14",
         "typescript": "catalog:",
         "typescript-eslint": "^8.61.0",
         "vitest": "^5.1.2"
