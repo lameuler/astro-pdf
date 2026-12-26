@@ -24,5 +24,5 @@ export default defineConfig({
     define: {
         __VERSION__: JSON.stringify(await getPackageVersion())
     },
-    target: false,
+    target: false
 })
