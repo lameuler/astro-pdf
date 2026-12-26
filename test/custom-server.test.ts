@@ -4,11 +4,10 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
 import { AstroIntegration } from 'astro'
 
 import pdf from '../dist/index.js'
-import { loadFixture, makeLogger, parsePdf, type TestFixture, type Logger, coerceCall, partial } from './utils/index.js'
+import { coerceCall, loadFixture, makeLogger, parsePdf, partial, type Logger, type TestFixture } from './utils/index.js'
 import { start } from './utils/server.js'
 
 describe('custom server', () => {

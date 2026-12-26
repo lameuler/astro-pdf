@@ -4,7 +4,6 @@ import { existsSync } from 'node:fs'
 import { cp, lstat, mkdir, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
 import { AstroIntegration, build } from 'astro'
 import type { Browser } from 'puppeteer'
 

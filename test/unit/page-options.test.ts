@@ -3,10 +3,10 @@ import { beforeAll, describe, expect, test, vi } from 'vitest'
 import type { Page } from 'puppeteer'
 
 import {
-    type CleanedMap,
     defaultPageOptions,
     getPageOptions,
     mergePages,
+    type CleanedMap,
     type PagesFunction
 } from '../../src/options.js'
 

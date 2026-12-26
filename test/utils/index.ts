@@ -1,8 +1,7 @@
 import { Mock, vi } from 'vitest'
 
 import * as path from 'node:path'
-
-import { type AstroInlineConfig, AstroIntegrationLogger, build, preview, type PreviewServer } from 'astro'
+import { AstroIntegrationLogger, build, preview, type AstroInlineConfig, type PreviewServer } from 'astro'
 import PDFParser, { Output } from 'pdf2json'
 
 export interface TestFixture {

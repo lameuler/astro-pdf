@@ -41,7 +41,6 @@ The following example uses [`pdf-merger-js`](https://github.com/nbesli/pdf-merge
 ```ts
 import { rm } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-
 import PDFMerger from 'pdf-merger-js'
 
 // astro-pdf options

@@ -1,11 +1,11 @@
 import type { AstroConfig } from 'astro'
 import type {
-    Page,
-    PDFOptions as PuppeteerPDFOptions,
+    Browser,
     LaunchOptions,
+    Page,
     PuppeteerLifeCycleEvent,
-    Viewport,
-    Browser
+    PDFOptions as PuppeteerPDFOptions,
+    Viewport
 } from 'puppeteer'
 
 /**
