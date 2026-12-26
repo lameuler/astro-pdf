@@ -21,6 +21,7 @@ export default defineConfig({
     platform: 'node',
     sourcemap: true,
     treeshake: true,
+    fixedExtension: false, // stick to using .js instead of .mjs
     define: {
         __VERSION__: JSON.stringify(await getPackageVersion())
     },
