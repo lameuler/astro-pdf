@@ -8,6 +8,7 @@ export default defineConfig({
             include: ['src/**/*', 'dist/**/*.js'],
             exclude: ['**/*.d.ts']
         },
+        clearMocks: false, // TODO see if can redesign tests in future to not require this
         env: {
             PDF2JSON_DISABLE_LOGS: '1'
         }
