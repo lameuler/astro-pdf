@@ -101,3 +101,24 @@ export function makeLogger(): Logger {
     }
     return logger as Logger
 }
+
+/**
+ * creates a proxy of the object where only some properties are expected to be used
+ * this can be used with coerceCall to provide partial parameters to functions
+ */
+export function partial<T extends object>(obj: T): T {
+    return new Proxy(obj, {
+        get(target, prop, receiver) {
+            if (prop in target) {
+                return Reflect.get(target, prop, receiver)
+            }
+
+            throw new Error(`property ${String(prop)} is not supported in the test environment`)
+        }
+    })
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
+export function coerceCall<P extends unknown[], R>(fn: (...args: P) => R, ...args: unknown[]): R {
+    return fn(...(args as P))
+}
