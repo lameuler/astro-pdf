@@ -29,7 +29,7 @@ jobs:
                   cache: true
 
             - name: Build types
-              run: pnpm tsc
+              run: pnpm tsdown --dts.emitDtsOnly
 
             - name: Generate astro types for docs
               run: pnpm -C docs astro sync
