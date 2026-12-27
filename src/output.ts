@@ -146,7 +146,7 @@ function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }):
 }
 
 export type PathFunction = (ctx: {
-    generate: (consumer: (chunk: Uint8Array) => Promise<void>) => Promise<void>
+    generate: (consumer: (chunk: Uint8Array) => Promise<void> | void) => Promise<void>
     page: Page
     extname: string
 }) => string | false | Promise<string | false>
@@ -178,14 +178,19 @@ export function createOutputter(opts: OutputOptions & { generator: OutputGenerat
                 // in the case of a dynamic path, it can call generate() ahead of time e.g. for hash based path
                 // it can start writing to a tempfile first (especially for streams) and rename afterwards
                 const { path, extname } = opts
+                // need to create the path promise first so that generate can access it if called from path()
+                const pathResolver = Promise.withResolvers<string | false>()
                 const results: {
-                    pathOrPromise: string | false | Promise<string | false> | undefined
+                    pathOrPromise: string | false | Promise<string | false>
                     writeFilePromise: Promise<void> | undefined
                 } = {
-                    pathOrPromise: undefined,
+                    pathOrPromise: pathResolver.promise,
                     writeFilePromise: undefined
                 }
-                const generate = (consumer: (chunk: Uint8Array) => Promise<void>) => {
+                const generate = (consumer: (chunk: Uint8Array) => Promise<void> | void) => {
+                    if (results.writeFilePromise !== undefined) {
+                        throw new Error('generate() can only be called once')
+                    }
                     // do not await the buffer promise here
                     // writeFilePromise should be set synchronously by generate() to make sure it is only called once
                     const bufferOrStreamPromise = opts.generator(page)
@@ -193,38 +198,35 @@ export function createOutputter(opts: OutputOptions & { generator: OutputGenerat
                     // important: this cannot wait for writeFile
                     // as writeFile waits for pathOrPromise to resolve and
                     // pathPromise may wait for generate() to resolve
-                    if (results.pathOrPromise !== undefined) {
-                        const { piped, finish } = pipeThroughConsumer(bufferOrStreamPromise, consumer)
-                        results.writeFilePromise = piped.then((bufferOrStream) => {
-                            // the promise may possibly have resolved already if its a buffer
-                            // as finish resolves just before piped (for buffers)
-                            if (results.pathOrPromise !== undefined) {
-                                return writeFile(results.pathOrPromise, bufferOrStream)
-                            }
-                        })
-                        // returns a Promise that resolves when the output is fully generated
-                        // and throws if any errors occur in the pipeline (from writeFilePromise)
-                        return Promise.race([finish, results.writeFilePromise])
-                    } else {
-                        // pathPromise is undefined, meaning path() has not been called yet
-                        throw new Error('internal error: path() should be called before generate()')
-                    }
+                    const { piped, finish } = pipeThroughConsumer(bufferOrStreamPromise, consumer)
+                    results.writeFilePromise = piped.then(async (bufferOrStream) => {
+                        await writeFile(results.pathOrPromise, bufferOrStream)
+                    })
+                    // returns a Promise that resolves when the output is fully generated
+                    // and throws if any errors occur in the pipeline (from writeFilePromise)
+                    return Promise.race([finish, results.writeFilePromise])
                 }
-                // store the promise in results before awaiting so generate can also access it
-                results.pathOrPromise = path({ generate, page, extname })
-                // update the stored path once the promise resolves
-                results.pathOrPromise = await results.pathOrPromise
+                // run path and resolve the promise when done
+                try {
+                    pathResolver.resolve(await path({ generate, page, extname }))
+                } catch (err) {
+                    // reject the promise so others awaiting it will interrupt also
+                    pathResolver.reject(err)
+                    throw err
+                }
                 // if generate() was not called by path()
                 if (results.writeFilePromise === undefined) {
+                    results.pathOrPromise = await results.pathOrPromise
                     await generate(() => Promise.resolve())
                 }
                 await results.writeFilePromise
             }
         } catch (err) {
-            if (opts.throwOnFail) {
-                throw err
+            if (opts.throwOnFail === false) {
+                // TODO proper logging
+                console.log(err)
             } else {
-                // TODO logging
+                throw err
             }
         }
     }
@@ -237,7 +239,7 @@ export function createOutputter(opts: OutputOptions & { generator: OutputGenerat
  */
 function pipeThroughConsumer(
     bufferOrStreamPromise: Promise<Uint8Array> | Promise<ReadableStream<Uint8Array>>,
-    consumer: (chunk: Uint8Array) => Promise<void>
+    consumer: (chunk: Uint8Array) => Promise<void> | void
 ) {
     // promise which resolves when all the data has been transformed/piped through
     const { promise, resolve }: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -267,7 +269,7 @@ function pipeThroughConsumer(
             // the streams awaits consumer before passing on the chunks to the writable end
             // so similarly the "piped" promise should await consumer before the data is resolved/made available
             // consumer receives a copy of the buffer so that it cannot mutate it
-            return consumer(bufferOrStream.slice()).then(() => {
+            return Promise.resolve(consumer(bufferOrStream.slice())).then(() => {
                 resolve()
                 return bufferOrStream
             })
