@@ -1,5 +1,4 @@
 import { inspect } from 'node:util'
-
 import { yellow } from 'kleur/colors'
 
 import { Logger } from './logger.js'

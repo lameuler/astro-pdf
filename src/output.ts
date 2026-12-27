@@ -3,7 +3,6 @@ import { link, open, unlink } from 'node:fs/promises'
 import { resolve as nodeResolve, relative } from 'node:path'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-
 import { dim } from 'kleur/colors'
 import type { Page } from 'puppeteer'
 

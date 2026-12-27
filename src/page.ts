@@ -13,9 +13,9 @@ import {
 import { closePage, newPage } from './browser.js'
 import type { Logger } from './logger.js'
 import type { ResolvedPageOptions } from './options.js'
-import { createOutputter, type Outputter, resolveOutputEntries, runOutputters, splitOutputOptions } from './output.js'
+import { createOutputter, resolveOutputEntries, runOutputters, splitOutputOptions, type Outputter } from './output.js'
 import { attemptTask } from './runner.js'
-import { resolveLocation, cleanRedirectChain } from './utils/url.js'
+import { cleanRedirectChain, resolveLocation } from './utils/url.js'
 
 function runHook<I extends unknown[], O>(name: string, hook: (...input: I) => O, ...params: I): O {
     try {

@@ -1,5 +1,5 @@
 import { AstroIntegrationLogger } from 'astro'
-import { red, yellow, green, cyan, blue, magenta, dim } from 'kleur/colors'
+import { blue, cyan, dim, green, magenta, red, yellow } from 'kleur/colors'
 
 export type Logger = Pick<AstroIntegrationLogger, 'debug' | 'info' | 'warn' | 'error'>
 

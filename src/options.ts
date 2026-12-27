@@ -1,12 +1,12 @@
 import type { AstroConfig } from 'astro'
 import type {
+    Browser,
+    LaunchOptions,
     Page,
     PDFOptions,
-    ScreenshotOptions,
-    LaunchOptions,
     PuppeteerLifeCycleEvent,
-    Viewport,
-    Browser
+    ScreenshotOptions,
+    Viewport
 } from 'puppeteer'
 
 import type { OutputEntries, OutputOptions, Outputter } from './output.js'

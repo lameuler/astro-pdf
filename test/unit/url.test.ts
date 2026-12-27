@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { CDPSession, Frame, HTTPRequest, HTTPResponse, Protocol, ResourceType } from 'puppeteer'
 
-import { cleanBaseUrl, resolveLocation, cleanRedirectChain } from '../../src/utils/url.js'
+import { cleanBaseUrl, cleanRedirectChain, resolveLocation } from '../../src/utils/url.js'
 
 describe('cleanBaseUrl', () => {
     it('preserves url origin', () => {

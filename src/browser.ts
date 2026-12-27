@@ -1,5 +1,4 @@
-import { launch } from 'puppeteer'
-import type { Browser, LaunchOptions, Page } from 'puppeteer'
+import { launch, type Browser, type LaunchOptions, type Page } from 'puppeteer'
 
 import type { Logger } from './logger.js'
 
