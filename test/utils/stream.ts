@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
+
 import { wait } from './index.js'
 
 export const HASH_ALGORITHM = 'md5'

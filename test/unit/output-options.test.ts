@@ -26,9 +26,9 @@ describe('resolveOutputEntries', () => {
     it('handles undefined', async () => {
         expect(await resolveOutputEntries<object>(undefined, { page }, {})).toStrictEqual([])
         expect(await resolveOutputEntries<object>([undefined, undefined], { page }, {})).toStrictEqual([])
-        expect(
-            await resolveOutputEntries<object>([undefined, 'path/file.ext', undefined], { page }, {})
-        ).toStrictEqual([{ path: 'path/file.ext' }])
+        expect(await resolveOutputEntries<object>([undefined, 'path/file.ext', undefined], { page }, {})).toStrictEqual(
+            [{ path: 'path/file.ext' }]
+        )
     })
 
     // object

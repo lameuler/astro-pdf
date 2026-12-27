@@ -1,5 +1,6 @@
 import { Mock, vi } from 'vitest'
 
+import { mkdir } from 'node:fs/promises'
 import * as path from 'node:path'
 import { AstroIntegrationLogger, build, preview, type AstroInlineConfig, type PreviewServer } from 'astro'
 import PDFParser, { Output } from 'pdf2json'
@@ -124,4 +125,11 @@ export function coerceCall<P extends unknown[], R>(fn: (...args: P) => R, ...arg
 
 export function wait(timeout: number) {
     return new Promise((resolve) => setTimeout(resolve, timeout))
+}
+
+export async function makeTmpDir(parent: string) {
+    // assume that UUID will never have collision
+    const dir = path.resolve(parent, crypto.randomUUID())
+    await mkdir(dir, { recursive: false })
+    return dir
 }

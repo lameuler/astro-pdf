@@ -2,6 +2,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
 import { wait } from './index.js'
 
 export type Redirects = Record<
