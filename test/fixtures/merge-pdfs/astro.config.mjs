@@ -1,7 +1,6 @@
 // @ts-check
 import { rm } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-
 import { defineConfig } from 'astro/config'
 import PDFMerger from 'pdf-merger-js'
 

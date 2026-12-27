@@ -1,8 +1,7 @@
 import { Mock, vi } from 'vitest'
 
 import * as path from 'node:path'
-
-import { type AstroInlineConfig, AstroIntegrationLogger, build, preview, type PreviewServer } from 'astro'
+import { AstroIntegrationLogger, build, preview, type AstroInlineConfig, type PreviewServer } from 'astro'
 import PDFParser, { Output } from 'pdf2json'
 
 export interface TestFixture {
@@ -100,4 +99,25 @@ export function makeLogger(): Logger {
         debug: vi.fn()
     }
     return logger as Logger
+}
+
+/**
+ * creates a proxy of the object where only some properties are expected to be used
+ * this can be used with coerceCall to provide partial parameters to functions
+ */
+export function partial<T extends object>(obj: T): T {
+    return new Proxy(obj, {
+        get(target, prop, receiver) {
+            if (prop in target) {
+                return Reflect.get(target, prop, receiver)
+            }
+
+            throw new Error(`property ${String(prop)} is not supported in the test environment`)
+        }
+    })
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
+export function coerceCall<P extends unknown[], R>(fn: (...args: P) => R, ...args: unknown[]): R {
+    return fn(...(args as P))
 }

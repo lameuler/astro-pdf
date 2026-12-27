@@ -1,11 +1,10 @@
 import { extname } from 'node:path'
-
 import { blue, bold, dim, green, red, yellow } from 'kleur/colors'
 import pMap from 'p-map'
 
 import { Logger } from './logger.js'
 import { PageOptions } from './options.js'
-import { FatalError, type PageEnv, PageError, type PageOutput, type PageResult } from './page.js'
+import { FatalError, PageError, type PageEnv, type PageOutput, type PageResult } from './page.js'
 
 interface RunnerContext {
     generated: PageOutput[]

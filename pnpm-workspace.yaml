@@ -3,6 +3,10 @@ packages:
     - 'docs'
     - 'test/fixtures/*'
 
+catalog:
+    astro: ^7.5.3
+    typescript: ^6.0.3
+
 allowBuilds:
     esbuild: true
     puppeteer: true

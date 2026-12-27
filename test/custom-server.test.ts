@@ -4,11 +4,10 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
-import { AstroConfig, AstroIntegration } from 'astro'
+import { AstroIntegration } from 'astro'
 
 import pdf from '../dist/index.js'
-import { loadFixture, makeLogger, parsePdf, type TestFixture, type Logger } from './utils/index.js'
+import { coerceCall, loadFixture, makeLogger, parsePdf, partial, type Logger, type TestFixture } from './utils/index.js'
 import { start } from './utils/server.js'
 
 describe('custom server', () => {
@@ -82,26 +81,14 @@ describe('custom server', () => {
             })
 
             logger = makeLogger()
-            await integration.hooks['astro:config:done']!({
-                config: {
-                    root,
-                    cacheDir: new URL('node_modules/.astro', root)
-                } as AstroConfig,
-                setAdapter: () => {
-                    throw new Error('unimplemented')
-                },
-                injectTypes: () => {
-                    throw new Error('unimplemented')
-                },
-                buildOutput: 'static',
-                logger
-            })
-            await integration.hooks['astro:build:done']!({
-                pages: [],
-                dir: new URL('dist', root),
-                logger,
-                assets: new Map()
-            })
+            await coerceCall(
+                integration.hooks['astro:config:done']!,
+                partial({ config: partial({ root, cacheDir: new URL('node_modules/.astro', root) }), logger })
+            )
+            await coerceCall(
+                integration.hooks['astro:build:done']!,
+                partial({ dir: new URL('dist', root), pages: [], logger })
+            )
         }, 15000)
 
         test('no warning or error', () => {
@@ -129,26 +116,14 @@ describe('custom server', () => {
             })
 
             logger = makeLogger()
-            await integration.hooks['astro:config:done']!({
-                config: {
-                    root,
-                    cacheDir: new URL('node_modules/.astro', root)
-                } as AstroConfig,
-                setAdapter: () => {
-                    throw new Error('unimplemented')
-                },
-                injectTypes: () => {
-                    throw new Error('unimplemented')
-                },
-                buildOutput: 'static',
-                logger
-            })
-            await integration.hooks['astro:build:done']!({
-                pages: [],
-                dir: new URL('dist', root),
-                logger,
-                assets: new Map()
-            })
+            await coerceCall(
+                integration.hooks['astro:config:done']!,
+                partial({ config: partial({ root, cacheDir: new URL('node_modules/.astro', root) }), logger })
+            )
+            await coerceCall(
+                integration.hooks['astro:build:done']!,
+                partial({ dir: new URL('dist', root), pages: [], logger })
+            )
         }, 15000)
 
         test('warning', () => {
@@ -179,30 +154,18 @@ describe('custom server', () => {
             })
 
             logger = makeLogger()
-            await integration.hooks['astro:config:done']!({
-                config: {
-                    root,
-                    cacheDir: new URL('node_modules/.astro', root)
-                } as AstroConfig,
-                setAdapter: () => {
-                    throw new Error('unimplemented')
-                },
-                injectTypes: () => {
-                    throw new Error('unimplemented')
-                },
-                buildOutput: 'static',
-                logger
-            })
+            await coerceCall(
+                integration.hooks['astro:config:done']!,
+                partial({ config: partial({ root, cacheDir: new URL('node_modules/.astro', root) }), logger })
+            )
         }, 15000)
 
         test('throws error', async () => {
             expect(logger.warn).not.toHaveBeenCalled()
-            const promise = integration.hooks['astro:build:done']!({
-                pages: [],
-                dir: new URL('dist', root),
-                logger,
-                assets: new Map()
-            })
+            const promise = coerceCall(
+                integration.hooks['astro:build:done']!,
+                partial({ dir: new URL('dist', root), pages: [], logger })
+            )
             await expect(promise).rejects.toThrow('error when setting up server')
             expect(logger.warn).not.toHaveBeenCalled()
         })

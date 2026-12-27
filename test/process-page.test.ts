@@ -4,7 +4,6 @@ import { existsSync } from 'node:fs'
 import { lstat, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
 import { Output } from 'pdf2json'
 import { BrowserContext, CookieData, launch, Page } from 'puppeteer'
 

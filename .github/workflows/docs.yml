@@ -36,19 +36,13 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v6
+              uses: actions/checkout@v7
 
-            - name: Setup pnpm
-              uses: pnpm/action-setup@v6
-
-            - name: Setup Node
-              uses: actions/setup-node@v6
+            - name: Setup pnpm and node@${{ env.NODE_VERSION }}
+              uses: pnpm/setup@v3
               with:
-                  node-version: ${{ env.NODE_VERSION }}
-                  cache: 'pnpm'
-
-            - name: Install dependencies
-              run: pnpm ci
+                  runtime: node@${{ env.NODE_VERSION }}
+                  cache: true
 
             - name: Check for changesets
               id: check
@@ -71,20 +65,7 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v6
-
-            - name: Setup pnpm
-              uses: pnpm/action-setup@v6
-
-            - name: Setup Node
-              uses: actions/setup-node@v6
-              with:
-                  node-version: ${{ env.NODE_VERSION }}
-                  cache: 'pnpm'
-
-            - name: Setup Pages
-              id: pages
-              uses: actions/configure-pages@v5
+              uses: actions/checkout@v7
 
             - name: Configure AppArmor profile for Puppeteer
               run: |
@@ -109,8 +90,15 @@ jobs:
                   sudo apparmor_parser -r /etc/apparmor.d/chrome-dev-builds
                   sudo service apparmor reload
 
-            - name: Install Dependencies
-              run: pnpm ci
+            - name: Setup pnpm and node@${{ env.NODE_VERSION }}
+              uses: pnpm/setup@v3
+              with:
+                  runtime: node@${{ env.NODE_VERSION }}
+                  cache: true
+
+            - name: Setup Pages
+              id: pages
+              uses: actions/configure-pages@v6
 
             - name: Build docs
               run: |
@@ -119,7 +107,7 @@ jobs:
                   --base "${{ steps.pages.outputs.base_path }}"
 
             - name: Upload artifact
-              uses: actions/upload-pages-artifact@v4
+              uses: actions/upload-pages-artifact@v5
               with:
                   path: docs/dist
 
@@ -134,4 +122,4 @@ jobs:
         steps:
             - name: Deploy to GitHub Pages
               id: deployment
-              uses: actions/deploy-pages@v4
+              uses: actions/deploy-pages@v5

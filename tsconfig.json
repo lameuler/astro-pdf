@@ -3,16 +3,15 @@
     "exclude": ["node_modules", "dist"],
     "compilerOptions": {
         "strict": true,
-        "esModuleInterop": true,
         "moduleResolution": "node16",
         "module": "node16",
         "target": "es2022",
         "skipLibCheck": true,
         "rootDir": "./src",
         "outDir": "dist",
-        "sourceMap": false,
-        "declaration": true,
-        "emitDeclarationOnly": true,
+        // "isolatedDeclarations": true,
+        // "declaration": true,
+        "noEmit": true,
         "types": ["node"]
     }
 }

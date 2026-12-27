@@ -3,7 +3,6 @@ import { beforeAll, describe, expect, test } from 'vitest'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-
 import { AstroConfig } from 'astro'
 import { load } from 'cheerio'
 

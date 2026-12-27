@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises'
-
 import { glob } from 'glob'
-import { defineConfig } from 'tsup'
+import { defineConfig } from 'tsdown'
 
 async function getPackageVersion() {
     const pkg: unknown = JSON.parse(await readFile('package.json', 'utf8'))
@@ -16,13 +15,15 @@ async function getPackageVersion() {
 export default defineConfig({
     entry: await glob('src/**/*.ts', { ignore: 'src/**/*.*.ts', posix: true }),
     outDir: 'dist',
-    bundle: false,
+    unbundle: true,
     clean: true,
     format: 'esm',
     platform: 'node',
     sourcemap: true,
     treeshake: true,
+    fixedExtension: false, // stick to using .js instead of .mjs
     define: {
         __VERSION__: JSON.stringify(await getPackageVersion())
-    }
+    },
+    target: false
 })

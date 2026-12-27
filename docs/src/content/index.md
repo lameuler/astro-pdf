@@ -35,7 +35,7 @@ import pdf from 'astro-pdf'
 
 // https://astro.build/config
 export default defineConfig({
-    integrations: [pdf(options)]
+    integrations: [pdf({...})]
 })
 ```
 
@@ -79,7 +79,7 @@ Each page can map to 1 or more generated PDF. For more details on how to define 
 
 ### PagesFunction
 
-Alternatively, you can use a [`PagesFunction`](reference/pagesfunction). It is mainly useful for dynamically specifying pages to use based on what pages there in your site.
+Alternatively, you can use a [`PagesFunction`](reference/pagesfunction). It is mainly useful for dynamically specifying pages to use based on what pages there are in your site.
 For example, if you want to generate a PDF of every page in your site, or every page in a certain directory, you can use a `PagesFunction`.
 
 The function will be called with each of the pathnames of the pages built by Astro in your site. The function should return the options for the generated PDF(s), just like the options that a page can map to in a `PagesMap`.

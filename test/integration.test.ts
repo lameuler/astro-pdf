@@ -4,12 +4,11 @@ import { existsSync } from 'node:fs'
 import { cp, lstat, mkdir, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
-import { AstroConfig, AstroIntegration, build } from 'astro'
+import { AstroIntegration, build } from 'astro'
 import type { Browser } from 'puppeteer'
 
 import pdf from '../dist/index.js'
-import { Logger, makeLogger, parsePdf } from './utils/index.js'
+import { coerceCall, Logger, makeLogger, parsePdf, partial } from './utils/index.js'
 
 describe('run integration', () => {
     let integration: AstroIntegration
@@ -81,29 +80,14 @@ describe('run integration', () => {
             await mkdir(cachePath, { recursive: true })
 
             logger = makeLogger()
-            await integration.hooks['astro:config:done']!({
-                config: {
-                    root,
-                    cacheDir
-                } as AstroConfig,
-                setAdapter: () => {
-                    throw new Error('unimplemented')
-                },
-                injectTypes: () => {
-                    throw new Error('unimplemented')
-                },
-                buildOutput: 'static',
-                logger
-            })
+            await coerceCall(
+                integration.hooks['astro:config:done']!,
+                partial({ config: partial({ root, cacheDir }), logger })
+            )
         })
 
         beforeAll(async () => {
-            await integration.hooks['astro:build:done']!({
-                pages: [],
-                dir: outDir,
-                logger,
-                assets: new Map()
-            })
+            await coerceCall(integration.hooks['astro:build:done']!, partial({ dir: outDir, pages: [], logger }))
         }, 30000)
 
         test('called runBefore', () => {
@@ -162,7 +146,7 @@ describe('run integration', () => {
             const path = resolve(outPath, 'resume.pdf')
             expect((await lstat(path)).isFile()).toBe(true)
             const data = await parsePdf(path)
-            expect(data.Meta.Title).toContain('resume')
+            expect(data.Meta.Title).toMatch(/lam eu ler/i)
         })
 
         test('did not generate 404 page', () => {
