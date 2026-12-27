@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { link, open, unlink } from 'node:fs/promises'
-import { resolve as nodeResolve, relative } from 'node:path'
+import { link, mkdir, open, rm, unlink } from 'node:fs/promises'
+import { dirname, resolve as nodeResolve, relative } from 'node:path'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { dim } from 'kleur/colors'
@@ -16,7 +16,7 @@ export interface OutputContext {
     resolve: (...paths: string[]) => string
     writeFile: (
         file: string | false | Promise<string | false>,
-        data: Uint8Array | ReadableStream<Uint8Array>
+        data: string | Uint8Array | ReadableStream<Uint8Array>
     ) => Promise<void>
 }
 
@@ -35,14 +35,18 @@ export async function openOutFile(file: string, outDir: string) {
     if (rel.startsWith('..')) {
         throw new Error(`'${file}' is outside of the output directory`) // TODO
     }
+    await mkdir(dirname(path), { recursive: true })
     return { path, handle: await open(path, 'wx') }
 }
 
+// TODO consider changing this to use cacheDir instead
 export async function openTmpFile(outDir: string) {
+    const dir = nodeResolve(outDir, '.astro-pdf')
+    await mkdir(dir, { recursive: true })
     // realistically this should never loop as it uses a UUID
     for (let i = 0; i < 8; i++) {
         try {
-            const path = nodeResolve(outDir, '.astro-pdf', `${randomUUID()}.tmp`)
+            const path = nodeResolve(dir, `${randomUUID()}.tmp`)
             return { path, handle: await open(path, 'wx') }
         } catch (err) {
             if (err instanceof Error && 'code' in err) {
@@ -57,7 +61,7 @@ export async function openTmpFile(outDir: string) {
     throw new Error('Failed to open temporary file after 8 attempts')
 }
 
-function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }): {
+export function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }): {
     outputs: () => string[]
     context: OutputContext
 } {
@@ -89,48 +93,57 @@ function createOutputContext(opts: { outDir: URL; page: Page; logger: Logger }):
     // 4. handles any errors
     const writeFile = async (
         file: string | false | Promise<string | false>,
-        data: Uint8Array | ReadableStream<Uint8Array>
+        data: string | Uint8Array | ReadableStream<Uint8Array>
     ) => {
         if (file === false) return
 
         // 1. open file handle
         // if file is a promise, write to a temp file first, then resolve the path and link to the new path
+        // TODO consider if tmp files should go to cacheDir
         const { path, handle } = typeof file === 'string' ? await openOutFile(file, outDir) : await openTmpFile(outDir)
 
-        // 2. write/stream file data
-        if (data instanceof ReadableStream) {
-            const writeStream = Writable.toWeb(handle.createWriteStream())
-            await data.pipeTo(writeStream)
-        } else {
-            await handle.writeFile(data)
-        }
-
-        // it is important to only resolve the promise after all streams are closed
-        // as the promise may be dependent on the output being fully generated
-        const resolved = await file
-
-        // file can resolve to false to cancel the writing, in which case we delete the (tmp)file
-        if (resolved === false) {
-            await unlink(path)
-            return
-        }
-
-        const absolute = nodeResolve(outDir, resolved)
-        const rel = relative(outDir, absolute)
-
-        // 3. rename tmp file
-        if (absolute !== path) {
-            if (rel.startsWith('..')) {
-                throw new Error(`'${resolved}' is outside of the output directory`) // TODO
+        try {
+            // 2. write/stream file data
+            if (data instanceof ReadableStream) {
+                const writeStream = Writable.toWeb(handle.createWriteStream())
+                await data.pipeTo(writeStream)
+            } else {
+                await handle.writeFile(data)
             }
-            await link(path, absolute)
-            await unlink(path)
-        }
 
-        // 4. store and log path
-        outputs.push(absolute)
-        const dur = `(+${timeInterval().toFixed()}ms)`
-        logger.info(`▶︎ ${rel} ${dim(dur)}`)
+            // it is important to only resolve the promise after all streams are closed
+            // as the promise may be dependent on the output being fully generated
+            const resolved = await file
+
+            // file can resolve to false to cancel the writing, in which case we delete the (tmp)file
+            if (resolved === false) {
+                await unlink(path)
+                return
+            }
+
+            const absolute = nodeResolve(outDir, resolved)
+            const rel = relative(outDir, absolute)
+
+            // 3. rename tmp file
+            if (absolute !== path) {
+                if (rel.startsWith('..')) {
+                    throw new Error(`'${resolved}' is outside of the output directory`) // TODO
+                }
+                await link(path, absolute)
+                await unlink(path)
+            }
+
+            // 4. store and log path
+            outputs.push(absolute)
+            const dur = `(+${timeInterval().toFixed()}ms)`
+            logger.info(`▶︎ ${rel} ${dim(dur)}`)
+        } catch (e) {
+            // cleanup
+            await rm(path, { force: true })
+            throw e
+        } finally {
+            await handle.close()
+        }
     }
 
     return {
