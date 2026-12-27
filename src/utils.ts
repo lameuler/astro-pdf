@@ -14,7 +14,6 @@ export async function openFd(path: string, debug: (message: string) => void, sig
     return { fd, path }
 }
 
-// eslint-disable-next-line n/no-unsupported-features/node-builtins
 export async function pipeToFd(stream: ReadableStream<Uint8Array>, fd: FileHandle, signal?: AbortSignal) {
     const writeStream = fd.createWriteStream()
     const reader = stream.getReader()

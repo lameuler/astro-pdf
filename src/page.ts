@@ -11,7 +11,6 @@ import {
 } from 'puppeteer'
 
 import { closePage, newPage } from './browser.js'
-import { createGenerateFn, createPdfTask, createScreenshotTask } from './generate.js'
 import type { Logger } from './logger.js'
 import type { ResolvedPageOptions } from './options.js'
 import { createOutputter, type Outputter, resolveOutputEntries, runOutputters, splitOutputOptions } from './output.js'
@@ -145,6 +144,8 @@ async function resolvePageOutputters(
     pageOptions: Pick<ResolvedPageOptions, 'pdf' | 'screenshot' | 'outputs' | 'throwOnFail'>,
     ctx: { logger: Logger; maxAttempts: number }
 ) {
+    // TODO handle retries here?
+    void ctx
     const { pdf, screenshot, outputs, throwOnFail } = pageOptions
     const outputters: Outputter[] = []
     const pdfOutputs = await resolveOutputEntries<PDFOptions>(pdf, { page }, { throwOnFail })
@@ -153,7 +154,7 @@ async function resolvePageOutputters(
         outputters.push(
             createOutputter({
                 ...output,
-                generate: createGenerateFn(createPdfTask(options), ctx),
+                generator: (page: Page) => page.createPDFStream(options),
                 extname: 'pdf'
             })
         )
@@ -169,7 +170,7 @@ async function resolvePageOutputters(
         outputters.push(
             createOutputter({
                 ...output,
-                generate: createGenerateFn(createScreenshotTask(options), ctx),
+                generator: (page: Page) => page.screenshot(options),
                 extname
             })
         )

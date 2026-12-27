@@ -276,11 +276,11 @@ export interface PageOptions {
      * Specifies PDF file(s) to generate. Each PDF is described by an object
      * including the path and {@link https://pptr.dev/api/puppeteer.pdfoptions | other options to pass to Puppeteer}.
      * Alternatively, a string can be used as a short form to specify the output path of the PDF.
-     * 
+     *
      * To specify the output path, you can either provide a string,
      * or a function to dynamically set the path based on the page or PDF contents,
      * and can return `false` to skip the output.
-     * 
+     *
      * See {@link OutputOptions | `OutputOptions`} for more details on the astro-pdf specific options,
      * including a callback to run before output generation and error handling options.
      *
@@ -293,11 +293,11 @@ export interface PageOptions {
      * Specifies screenshot(s) to generate. Each screenshot is described by an object
      * including the path and {@link https://pptr.dev/api/puppeteer.screenshotoptions | other options to pass to Puppeteer}.
      * Alternatively, a string can be used as a short form to specify the output path of the screenshot.
-     * 
+     *
      * To specify the output path, you can either provide a string,
      * or a function to dynamically set the path based on the page or image contents,
      * and can return `false` to skip the output.
-     * 
+     *
      * See {@link OutputOptions | `OutputOptions`} for more details on the astro-pdf specific options,
      * including a callback to run before output generation and error handling options.
      *
@@ -308,7 +308,7 @@ export interface PageOptions {
     screenshot?: OutputEntries<(ScreenshotOptions & OutputOptions) | string | undefined>
     /**
      * Specifies custom {@link Outputter | outputter functions } to generate outputs for the page.
-     * 
+     *
      * These can be used to generate any output from the page beyond the built-in
      * {@link PageOptions.pdf | pdf} and {@link PageOptions.screenshot | screenshot} outputs
      */
