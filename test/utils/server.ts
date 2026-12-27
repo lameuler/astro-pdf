@@ -2,6 +2,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { wait } from './index.js'
 
 export type Redirects = Record<
     string,
@@ -52,10 +53,6 @@ export class TestServer extends Server {
 export async function start(root: URL, redirects?: Redirects, timeout?: number) {
     const server = new TestServer(root, redirects)
     return await server.start(timeout)
-}
-
-function wait(timeout: number) {
-    return new Promise((resolve) => setTimeout(resolve, timeout))
 }
 
 async function isFile(path: string) {

@@ -121,3 +121,7 @@ export function partial<T extends object>(obj: T): T {
 export function coerceCall<P extends unknown[], R>(fn: (...args: P) => R, ...args: unknown[]): R {
     return fn(...(args as P))
 }
+
+export function wait(timeout: number) {
+    return new Promise((resolve) => setTimeout(resolve, timeout))
+}

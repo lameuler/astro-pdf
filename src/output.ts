@@ -28,7 +28,7 @@ export class PageOutputError extends Error {
     // or is it just for checking error type
 }
 
-async function openOutFile(file: string, outDir: string) {
+export async function openOutFile(file: string, outDir: string) {
     const path = nodeResolve(outDir, file)
     const rel = relative(outDir, path)
     // check if the path is outside the output directory
@@ -38,7 +38,7 @@ async function openOutFile(file: string, outDir: string) {
     return { path, handle: await open(path, 'wx') }
 }
 
-async function openTmpFile(outDir: string) {
+export async function openTmpFile(outDir: string) {
     // realistically this should never loop as it uses a UUID
     for (let i = 0; i < 8; i++) {
         try {
@@ -237,7 +237,7 @@ export function createOutputter(opts: OutputOptions & { generator: OutputGenerat
  * returns a promise for the data ends
  * TODO test if finish always waits for consumer to resolve (because it should!!)
  */
-function pipeThroughConsumer(
+export function pipeThroughConsumer(
     bufferOrStreamPromise: Promise<Uint8Array> | Promise<ReadableStream<Uint8Array>>,
     consumer: (chunk: Uint8Array) => Promise<void> | void
 ) {

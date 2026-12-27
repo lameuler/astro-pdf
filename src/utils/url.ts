@@ -1,5 +1,6 @@
 import { HTTPRequest } from 'puppeteer'
 
+// TODO actually use this
 export function cleanBaseUrl(url: URL) {
     let pathname = url.pathname
     if (!pathname.endsWith('/')) {

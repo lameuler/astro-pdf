@@ -3,7 +3,7 @@
     "compilerOptions": {
         "strict": true,
         "skipLibCheck": true,
-        "target": "es2022",
+        "target": "es2024",
         "module": "node16",
         "moduleResolution": "node16",
         "noEmit": true
